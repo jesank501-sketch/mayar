@@ -169,8 +169,11 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const aiDebounceTimerRef = useRef<number | null>(null);
+  const aiTypingDelayTimerRef = useRef<number | null>(null);
+  const offlineReplyTimerRef = useRef<number | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
   const aiRequestSeqRef = useRef(0);
+  const latestAdminMsgIdRef = useRef<string>('initial');
   const lastAiContextRef = useRef<{
     history: Array<{ role: 'client' | 'assistant'; text: string; messageType: MessageType }>;
     shouldSendOfflineAutoReply: boolean;
@@ -194,6 +197,12 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     return () => {
       if (aiDebounceTimerRef.current) {
         window.clearTimeout(aiDebounceTimerRef.current);
+      }
+      if (aiTypingDelayTimerRef.current) {
+        window.clearTimeout(aiTypingDelayTimerRef.current);
+      }
+      if (offlineReplyTimerRef.current) {
+        window.clearTimeout(offlineReplyTimerRef.current);
       }
       aiAbortRef.current?.abort();
     };
@@ -219,13 +228,33 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     langRef.current = lang;
   }, [lang]);
 
-  // Clear single-shot offline auto-reply marker once Admin replies or comes back online
+  // Clear single-shot offline auto-reply marker and cancel pending auto-reply if Admin replies manually
   useEffect(() => {
     let lastAdminId = 'initial';
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].senderRole === 'admin') {
         lastAdminId = messages[i].id;
         break;
+      }
+    }
+    if (latestAdminMsgIdRef.current !== lastAdminId) {
+      latestAdminMsgIdRef.current = lastAdminId;
+      if (lastAdminId !== 'initial') {
+        aiRequestSeqRef.current += 1;
+        if (aiDebounceTimerRef.current) {
+          window.clearTimeout(aiDebounceTimerRef.current);
+          aiDebounceTimerRef.current = null;
+        }
+        if (aiTypingDelayTimerRef.current) {
+          window.clearTimeout(aiTypingDelayTimerRef.current);
+          aiTypingDelayTimerRef.current = null;
+        }
+        if (offlineReplyTimerRef.current) {
+          window.clearTimeout(offlineReplyTimerRef.current);
+          offlineReplyTimerRef.current = null;
+        }
+        aiAbortRef.current?.abort();
+        setIsAiTyping(false);
       }
     }
     if (
@@ -699,10 +728,29 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     });
     setReplyingTo(null);
     setActiveTab('all');
+    const messageSentAt = Date.now();
+    const REPLY_TARGET_DELAY_MS = 10_000;
+    const TYPING_START_DELAY_MS = 2_500;
 
     if (!isAdminPreview && linksConfig.enabled) {
       void recordClientMessageSentForLinkCycle(user.uid, userLinkState);
     }
+
+    const waitAbortAware = (ms: number, signal: AbortSignal): Promise<boolean> => {
+      if (ms <= 0) return Promise.resolve(!signal.aborted);
+      if (signal.aborted) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const onAbort = () => {
+          window.clearTimeout(timer);
+          resolve(false);
+        };
+        const timer = window.setTimeout(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(!signal.aborted);
+        }, ms);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    };
 
     const runAiPersonaReply = (params: {
       historySnapshot: Array<{
@@ -717,10 +765,17 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       if (aiDebounceTimerRef.current) {
         window.clearTimeout(aiDebounceTimerRef.current);
       }
+      if (aiTypingDelayTimerRef.current) {
+        window.clearTimeout(aiTypingDelayTimerRef.current);
+      }
+      if (offlineReplyTimerRef.current) {
+        window.clearTimeout(offlineReplyTimerRef.current);
+      }
       aiAbortRef.current?.abort();
 
       const seq = aiRequestSeqRef.current + 1;
       aiRequestSeqRef.current = seq;
+      setIsAiTyping(false);
       setAiErrorNotice(null);
       lastAiContextRef.current = {
         history: params.historySnapshot,
@@ -728,12 +783,17 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         lastAdminId: params.fallbackAdminId,
       };
 
+      const controller = new AbortController();
+      aiAbortRef.current = controller;
+
+      aiTypingDelayTimerRef.current = window.setTimeout(() => {
+        if (!controller.signal.aborted && aiRequestSeqRef.current === seq) {
+          setIsAiTyping(true);
+        }
+      }, TYPING_START_DELAY_MS);
+
       const execute = () => {
-        if (aiRequestSeqRef.current !== seq) return;
-        const controller = new AbortController();
-        aiAbortRef.current = controller;
-        setIsAiTyping(true);
-        const typingStartedAt = Date.now();
+        if (controller.signal.aborted || aiRequestSeqRef.current !== seq) return;
 
         void (async () => {
           try {
@@ -751,14 +811,25 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
             }
 
             if (aiResult.replyText) {
-              const elapsed = Date.now() - typingStartedAt;
-              const minNaturalDelayMs = 450;
-              if (elapsed < minNaturalDelayMs) {
-                await new Promise((resolve) =>
-                  window.setTimeout(resolve, minNaturalDelayMs - elapsed),
-                );
+              if (aiTypingDelayTimerRef.current) {
+                window.clearTimeout(aiTypingDelayTimerRef.current);
+                aiTypingDelayTimerRef.current = null;
               }
-              if (controller.signal.aborted || aiRequestSeqRef.current !== seq) return;
+              setIsAiTyping(true);
+
+              const remainingMs = Math.max(
+                0,
+                messageSentAt + REPLY_TARGET_DELAY_MS - Date.now(),
+              );
+              const stillActive = await waitAbortAware(remainingMs, controller.signal);
+              if (
+                !stillActive ||
+                controller.signal.aborted ||
+                aiRequestSeqRef.current !== seq ||
+                latestAdminMsgIdRef.current !== params.fallbackAdminId
+              ) {
+                return;
+              }
 
               await sendMessageAtomic({
                 threadId: user.uid,
@@ -784,6 +855,19 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
             }
 
             if (params.fallbackOffline) {
+              const remainingMs = Math.max(
+                0,
+                messageSentAt + REPLY_TARGET_DELAY_MS - Date.now(),
+              );
+              const stillActive = await waitAbortAware(remainingMs, controller.signal);
+              if (
+                !stillActive ||
+                controller.signal.aborted ||
+                aiRequestSeqRef.current !== seq ||
+                latestAdminMsgIdRef.current !== params.fallbackAdminId
+              ) {
+                return;
+              }
               offlineAutoReplySentRef.current = params.fallbackAdminId;
               try {
                 window.localStorage.setItem(offlineMarkerStorageKey, params.fallbackAdminId);
@@ -809,6 +893,10 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               }
             }
           } finally {
+            if (aiTypingDelayTimerRef.current) {
+              window.clearTimeout(aiTypingDelayTimerRef.current);
+              aiTypingDelayTimerRef.current = null;
+            }
             if (aiRequestSeqRef.current === seq) {
               setIsAiTyping(false);
             }
@@ -857,7 +945,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         historySnapshot,
         fallbackOffline: shouldSendOfflineAutoReply,
         fallbackAdminId: lastAdminId,
-        debounceMs: 350,
+        debounceMs: 600,
       });
       return;
     }
@@ -865,19 +953,27 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     setIsAiTyping(false);
     setAiErrorNotice(null);
 
-    // Fallback: send static offline auto-reply ONCE per offline stretch when AI is off
+    // Fallback: send static offline auto-reply after 15 seconds ONCE per offline stretch when AI is off
     if (shouldSendOfflineAutoReply) {
-      offlineAutoReplySentRef.current = lastAdminId;
-      try {
-        window.localStorage.setItem(offlineMarkerStorageKey, lastAdminId);
-      } catch {
-        // Ignore
+      if (offlineReplyTimerRef.current) {
+        window.clearTimeout(offlineReplyTimerRef.current);
       }
-      void sendOfflineAutoReplyIfPossible({
-        user,
-        settings,
-        clientPhotoURL,
-      });
+      const baselineAdminId = lastAdminId;
+      offlineReplyTimerRef.current = window.setTimeout(() => {
+        offlineReplyTimerRef.current = null;
+        if (latestAdminMsgIdRef.current !== baselineAdminId) return;
+        offlineAutoReplySentRef.current = baselineAdminId;
+        try {
+          window.localStorage.setItem(offlineMarkerStorageKey, baselineAdminId);
+        } catch {
+          // Ignore
+        }
+        void sendOfflineAutoReplyIfPossible({
+          user,
+          settings: settingsRef.current,
+          clientPhotoURL,
+        });
+      }, REPLY_TARGET_DELAY_MS);
     }
   };
 
@@ -890,6 +986,9 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
 
     if (aiDebounceTimerRef.current) {
       window.clearTimeout(aiDebounceTimerRef.current);
+    }
+    if (aiTypingDelayTimerRef.current) {
+      window.clearTimeout(aiTypingDelayTimerRef.current);
     }
     aiAbortRef.current?.abort();
 

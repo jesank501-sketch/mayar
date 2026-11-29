@@ -2,11 +2,8 @@ import React, { useState } from 'react';
 import { Download, Film, Image as ImageIcon, Trash2, X } from 'lucide-react';
 import { ChatMessage, Language } from '../types';
 import { formatRelativeTime } from '../utils/formatters';
-import {
-  extractYouTubeEmbedUrl,
-  getMediaDownloadInfo,
-  isSafeMediaUrl,
-} from '../utils/media';
+import { getMediaDownloadInfo, isSafeMediaUrl } from '../utils/media';
+import { InlineChatVideo } from './VideoPlayerModal';
 
 interface MediaGalleryPanelProps {
   messages: ChatMessage[];
@@ -79,13 +76,7 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
             {mediaItems
               .slice()
               .reverse()
-              .map((m) => {
-                const ytEmbed =
-                  m.messageType === 'video'
-                    ? extractYouTubeEmbedUrl(m.mediaUrl)
-                    : null;
-
-                return (
+              .map((m) => (
                   <div
                     key={m.id}
                     className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
@@ -105,21 +96,12 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
                             className="w-full h-full object-cover"
                           />
                         </a>
-                      ) : ytEmbed ? (
-                        <iframe
-                          src={ytEmbed}
-                          title={m.text || 'Shared video'}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                          className="w-full h-full border-0"
-                        />
                       ) : (
-                        <video
-                          controls
-                          playsInline
-                          preload="metadata"
-                          src={m.mediaUrl}
-                          className="w-full h-full object-contain"
+                        <InlineChatVideo
+                          url={m.mediaUrl}
+                          lang={lang}
+                          caption={m.text}
+                          variant="gallery"
                         />
                       )}
                     </div>
@@ -136,11 +118,8 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
                               : 'Video')}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
-                        {!ytEmbed && (() => {
-                          const dl = getMediaDownloadInfo(
-                            m.mediaUrl,
-                            m.messageType === 'image' ? 'image' : 'video',
-                          );
+                        {m.messageType === 'image' && (() => {
+                          const dl = getMediaDownloadInfo(m.mediaUrl, 'image');
                           return (
                             <a
                               href={dl.href}
@@ -200,8 +179,7 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
                       </div>
                     </div>
                   </div>
-                );
-              })}
+                ))}
           </div>
         )}
       </div>

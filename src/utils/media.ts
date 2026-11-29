@@ -1,10 +1,23 @@
 import { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { db } from '../firebase';
 
 const SAFE_AVATAR_REGEX =
   /^(https:\/\/.*|\/src\/assets\/.*|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/;
 
 const SAFE_MEDIA_REGEX =
-  /^(https:\/\/.*|\/api\/media\/[a-zA-Z0-9_\-]+\/[a-zA-Z0-9_\-]+\.(mp4|webm|mov|mp3|wav|ogg|m4a|jpg|jpeg|png|webp|gif|aac|amr|3gp)|data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+|data:audio\/(webm|mp4|mpeg|mp3|ogg|wav|x-wav|aac|x-m4a|3gpp);base64,[A-Za-z0-9+/=]+|data:video\/(mp4|webm|quicktime|3gpp);base64,[A-Za-z0-9+/=]+)$/;
+  /^(https:\/\/.*|\/api\/media\/[a-zA-Z0-9_\-]+\/[a-zA-Z0-9_\-]+\.(mp4|webm|mov|mp3|wav|ogg|m4a|jpg|jpeg|png|webp|gif|aac|amr|3gp)|\/fs-media\/[a-zA-Z0-9_\-]+\/[a-zA-Z0-9_\-]+|data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+|data:audio\/(webm|mp4|mpeg|mp3|ogg|wav|x-wav|aac|x-m4a|3gpp);base64,[A-Za-z0-9+/=]+|data:video\/(mp4|webm|quicktime|3gpp);base64,[A-Za-z0-9+/=]+)$/;
 
 export function isSafeAvatarUrl(url: string): boolean {
   if (!url) return true;
@@ -13,10 +26,21 @@ export function isSafeAvatarUrl(url: string): boolean {
 
 export function isSafeMediaUrl(url: string): boolean {
   if (!url) return false;
+  if (url.startsWith('/fs-media/')) {
+    return url.length <= 300 && SAFE_MEDIA_REGEX.test(url);
+  }
   if (url.startsWith('https://') || url.startsWith('/api/media/')) {
     return url.length <= 1000 && SAFE_MEDIA_REGEX.test(url);
   }
   return url.length <= 900000 && SAFE_MEDIA_REGEX.test(url);
+}
+
+export function parseFsMediaUrl(
+  url: string,
+): { threadId: string; mediaId: string } | null {
+  const match = /^\/fs-media\/([a-zA-Z0-9_\-]+)\/([a-zA-Z0-9_\-]+)$/.exec(url);
+  if (!match) return null;
+  return { threadId: match[1], mediaId: match[2] };
 }
 
 export function extractYouTubeEmbedUrl(url: string): string | null {
@@ -608,6 +632,203 @@ function generateUploadId(): string {
 }
 
 const VIDEO_CHUNK_BYTES = 3.5 * 1024 * 1024;
+const FIRESTORE_CHUNK_RAW_BYTES = 450 * 1024; // 460,800 bytes (multiple of 3 -> clean ~614 KB base64)
+const FIRESTORE_MAX_VIDEO_BYTES = 35 * 1024 * 1024; // 35 MB max on static hosting
+
+async function blobToBase64Slice(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const stride = 0x2000; // 8,192 bytes per slice avoids WebView call-stack limits
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += stride) {
+    const sub = bytes.subarray(i, i + stride);
+    binary += String.fromCharCode(...sub);
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8Array(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64);
+  const len = binary.length;
+  const out = new Uint8Array(new ArrayBuffer(len));
+  for (let i = 0; i < len; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+const resolvedFsMediaCache = new Map<string, string>();
+const inFlightFsMediaResolves = new Map<string, Promise<string>>();
+
+export async function deleteFsMediaAssetIfNeeded(mediaUrl: string): Promise<void> {
+  const parsed = parseFsMediaUrl(mediaUrl);
+  if (!parsed) return;
+  try {
+    const chunksSnap = await getDocs(
+      collection(db, 'threads', parsed.threadId, 'mediaAssets', parsed.mediaId, 'chunks'),
+    );
+    const refs = chunksSnap.docs.map((d) => d.ref);
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+      await batch.commit();
+    }
+    await deleteDoc(doc(db, 'threads', parsed.threadId, 'mediaAssets', parsed.mediaId));
+  } catch {
+    // Non-blocking asset cleanup
+  }
+}
+
+export async function resolvePlayableMediaUrl(
+  url: string,
+  onProgress?: (percent: number) => void,
+): Promise<string> {
+  const parsed = parseFsMediaUrl(url);
+  if (!parsed) return url;
+
+  const cached = resolvedFsMediaCache.get(url);
+  if (cached) {
+    onProgress?.(100);
+    return cached;
+  }
+
+  const existingPromise = inFlightFsMediaResolves.get(url);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const promise = (async () => {
+    try {
+      onProgress?.(10);
+      const assetRef = doc(db, 'threads', parsed.threadId, 'mediaAssets', parsed.mediaId);
+      const assetSnap = await getDoc(assetRef);
+      if (!assetSnap.exists()) {
+        throw new Error('ভিডিও ফাইলটি পাওয়া যায়নি বা মেয়াদ শেষ হয়ে গেছে।');
+      }
+      const assetData = assetSnap.data() as { mimeType?: string; totalChunks?: number };
+      const mimeType = assetData.mimeType || 'video/mp4';
+
+      onProgress?.(35);
+      const chunksSnap = await getDocs(
+        query(
+          collection(db, 'threads', parsed.threadId, 'mediaAssets', parsed.mediaId, 'chunks'),
+          orderBy('index', 'asc'),
+        ),
+      );
+      if (chunksSnap.empty) {
+        throw new Error('ভিডিওর ডেটা অংশ পাওয়া যায়নি।');
+      }
+
+      const parts: Uint8Array<ArrayBuffer>[] = [];
+      const totalDocs = chunksSnap.docs.length;
+      for (let i = 0; i < totalDocs; i += 1) {
+        const chunkData = chunksSnap.docs[i].data() as { data?: string };
+        if (chunkData.data) {
+          parts.push(base64ToUint8Array(chunkData.data));
+        }
+        onProgress?.(35 + Math.round(((i + 1) / totalDocs) * 60));
+      }
+
+      const blob = new Blob(parts, { type: mimeType });
+      const blobUrl = URL.createObjectURL(blob);
+      resolvedFsMediaCache.set(url, blobUrl);
+      onProgress?.(100);
+      return blobUrl;
+    } finally {
+      inFlightFsMediaResolves.delete(url);
+    }
+  })();
+
+  inFlightFsMediaResolves.set(url, promise);
+  return promise;
+}
+
+async function uploadVideoToFirestoreChunks(params: {
+  file: File;
+  mimeType: string;
+  threadId: string;
+  user: User;
+  onProgress?: (percent: number) => void;
+}): Promise<{ url: string; mediaType: 'video'; mimeType: string }> {
+  if (params.file.size > FIRESTORE_MAX_VIDEO_BYTES) {
+    throw new Error(
+      'স্ট্যাটিক হোস্টিংয়ে সর্বোচ্চ ৩৫ মেগাবাইট পর্যন্ত রিয়েল ভিডিও পাঠানো যায়। বড় ভিডিওর জন্য "লিংক" বাটন থেকে লিংক শেয়ার করুন অথবা ৩৫ মেগাবাইটের মধ্যে ভিডিও দিন।',
+    );
+  }
+
+  const normalizedMime = normalizeVideoMimeForDataUrl(params.mimeType);
+  const mediaId = generateUploadId();
+  const totalChunks = Math.max(1, Math.ceil(params.file.size / FIRESTORE_CHUNK_RAW_BYTES));
+  const fsMediaUrl = `/fs-media/${params.threadId}/${mediaId}`;
+
+  params.onProgress?.(3);
+  await setDoc(doc(db, 'threads', params.threadId, 'mediaAssets', mediaId), {
+    threadId: params.threadId,
+    uploaderId: params.user.uid,
+    mimeType: normalizedMime,
+    totalChunks,
+    totalBytes: params.file.size,
+    createdAt: serverTimestamp(),
+  });
+
+  let completed = 0;
+  const concurrency = 3;
+
+  try {
+    for (let startIdx = 0; startIdx < totalChunks; startIdx += concurrency) {
+      const batchIndices: number[] = [];
+      for (let j = startIdx; j < Math.min(totalChunks, startIdx + concurrency); j += 1) {
+        batchIndices.push(j);
+      }
+
+      await Promise.all(
+        batchIndices.map(async (idx) => {
+          const byteStart = idx * FIRESTORE_CHUNK_RAW_BYTES;
+          const byteEnd = Math.min(params.file.size, byteStart + FIRESTORE_CHUNK_RAW_BYTES);
+          const b64 = await blobToBase64Slice(params.file.slice(byteStart, byteEnd));
+          await setDoc(
+            doc(
+              db,
+              'threads',
+              params.threadId,
+              'mediaAssets',
+              mediaId,
+              'chunks',
+              String(idx),
+            ),
+            {
+              threadId: params.threadId,
+              mediaId,
+              uploaderId: params.user.uid,
+              index: idx,
+              data: b64,
+              createdAt: serverTimestamp(),
+            },
+          );
+          completed += 1;
+          params.onProgress?.(Math.min(99, Math.round((completed / totalChunks) * 100)));
+        }),
+      );
+    }
+
+    // Warm local object URL cache so sender sees instant playback immediately
+    try {
+      const localUrl = URL.createObjectURL(params.file);
+      resolvedFsMediaCache.set(fsMediaUrl, localUrl);
+    } catch {
+      // Non-blocking
+    }
+
+    params.onProgress?.(100);
+    return {
+      url: fsMediaUrl,
+      mediaType: 'video',
+      mimeType: normalizedMime,
+    };
+  } catch (err) {
+    await deleteFsMediaAssetIfNeeded(fsMediaUrl);
+    throw err;
+  }
+}
 
 export async function uploadChatVideoWithFallback(params: {
   file: File;
@@ -694,20 +915,32 @@ export async function uploadChatVideoWithFallback(params: {
       msg.includes('Load failed') ||
       msg.includes('NetworkError');
 
-    if (isBackendMissing && params.file.size <= 640 * 1024) {
-      const normalized = normalizeVideoMimeForDataUrl(cleanMime);
-      const rawDataUrl = await readBlobAsDataUrl(new Blob([params.file], { type: normalized }));
-      const commaIdx = rawDataUrl.indexOf(',');
-      if (commaIdx >= 0) {
-        const formatted = `data:${normalized};base64,${rawDataUrl.slice(commaIdx + 1)}`;
-        if (isSafeMediaUrl(formatted)) {
-          return {
-            url: formatted,
-            mediaType: 'video',
-            mimeType: normalized,
-          };
+    if (isBackendMissing) {
+      if (params.file.size <= 640 * 1024) {
+        const normalized = normalizeVideoMimeForDataUrl(cleanMime);
+        const rawDataUrl = await readBlobAsDataUrl(new Blob([params.file], { type: normalized }));
+        const commaIdx = rawDataUrl.indexOf(',');
+        if (commaIdx >= 0) {
+          const formatted = `data:${normalized};base64,${rawDataUrl.slice(commaIdx + 1)}`;
+          if (isSafeMediaUrl(formatted)) {
+            params.onProgress?.(100);
+            return {
+              url: formatted,
+              mediaType: 'video',
+              mimeType: normalized,
+            };
+          }
         }
       }
+
+      // Seamless Firestore chunked storage for larger videos on static hosting (Netlify)
+      return uploadVideoToFirestoreChunks({
+        file: params.file,
+        mimeType: cleanMime,
+        threadId: params.threadId,
+        user: params.user,
+        onProgress: params.onProgress,
+      });
     }
     throw err;
   }

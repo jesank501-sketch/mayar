@@ -236,6 +236,79 @@
         "createdAt"
       ]
     },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Metadata header for chunked video/media stored in Firestore when static hosting is used.",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploaderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100
+        },
+        "totalChunks": {
+          "type": "integer"
+        },
+        "totalBytes": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["threadId", "uploaderId", "mimeType", "totalChunks", "totalBytes", "createdAt"]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Individual base64 binary chunk belonging to a MediaAsset document.",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploaderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["threadId", "mediaId", "uploaderId", "index", "data", "createdAt"]
+    },
     "BroadcastMessage": {
       "title": "BroadcastMessage",
       "description": "One-to-many admin broadcast delivered in real time to all connected clients.",
@@ -315,6 +388,17 @@
         "adminAvatarURL": {
           "type": "string",
           "maxLength": 65536
+        },
+        "aiEnabled": {
+          "type": "boolean"
+        },
+        "aiMode": {
+          "type": "string",
+          "enum": ["always", "offline_only", "off"]
+        },
+        "aiPersonaNotes": {
+          "type": "string",
+          "maxLength": 2000
         },
         "updatedAt": {
           "type": "string",
@@ -521,6 +605,14 @@
     "/threads/{threadId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Private real-time text, video, and audio messages inside a client thread."
+    },
+    "/threads/{threadId}/mediaAssets/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Metadata headers for chunked videos/media uploaded inside a client thread."
+    },
+    "/threads/{threadId}/mediaAssets/{mediaId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunk" },
+      "description": "Ordered binary chunks for chunked videos/media inside a client thread."
     },
     "/broadcasts/{broadcastId}": {
       "schema": { "$ref": "#/entities/BroadcastMessage" },

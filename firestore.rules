@@ -29,6 +29,7 @@ service cloud.firestore {
         url == ''
         || (url.size() <= 1000 && url.matches('^https://.*'))
         || (url.size() <= 1000 && url.matches('^/api/media/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+\\.(mp4|webm|mov|mp3|wav|ogg|m4a|jpg|jpeg|png|webp|gif|aac|amr|3gp)$'))
+        || (url.size() <= 300 && url.matches('^/fs-media/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+$'))
         || url.matches('^data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$')
         || url.matches('^data:audio/(webm|mp4|mpeg|mp3|ogg|wav|x-wav|aac|x-m4a|3gpp);base64,[A-Za-z0-9+/=]+$')
         || url.matches('^data:video/(mp4|webm|quicktime|3gpp);base64,[A-Za-z0-9+/=]+$')
@@ -161,6 +162,28 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['threadId', 'uploaderId', 'mimeType', 'totalChunks', 'totalBytes', 'createdAt'])
+        && data.keys().hasOnly(['threadId', 'uploaderId', 'mimeType', 'totalChunks', 'totalBytes', 'createdAt'])
+        && isValidId(data.threadId)
+        && isValidId(data.uploaderId)
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 100
+        && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 100
+        && data.totalBytes is int && data.totalBytes >= 1 && data.totalBytes <= 48000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaChunk(data) {
+      return data.keys().hasAll(['threadId', 'mediaId', 'uploaderId', 'index', 'data', 'createdAt'])
+        && data.keys().hasOnly(['threadId', 'mediaId', 'uploaderId', 'index', 'data', 'createdAt'])
+        && isValidId(data.threadId)
+        && isValidId(data.mediaId)
+        && isValidId(data.uploaderId)
+        && data.index is int && data.index >= 0 && data.index < 100
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 700000
+        && data.createdAt is timestamp;
+    }
+
     function isValidBroadcast(data) {
       return data.keys().hasAll(['title', 'text', 'category', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['title', 'text', 'category', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
@@ -182,7 +205,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'pageName', 'tagline', 'welcomePopupTitle',
           'welcomePopupSubtitle', 'greetingMessage', 'offlineAutoReply',
-          'adminAvatarURL', 'updatedAt', 'updatedBy'
+          'adminAvatarURL', 'aiEnabled', 'aiMode', 'aiPersonaNotes',
+          'updatedAt', 'updatedBy'
         ])
         && data.pageName is string && data.pageName.size() >= 1 && data.pageName.size() <= 80
         && data.tagline is string && data.tagline.size() >= 1 && data.tagline.size() <= 160
@@ -191,6 +215,9 @@ service cloud.firestore {
         && data.greetingMessage is string && data.greetingMessage.size() >= 1 && data.greetingMessage.size() <= 500
         && data.offlineAutoReply is string && data.offlineAutoReply.size() >= 1 && data.offlineAutoReply.size() <= 500
         && isValidAvatarUrl(data.adminAvatarURL)
+        && (!('aiEnabled' in data) || data.aiEnabled is bool)
+        && (!('aiMode' in data) || data.aiMode in ['always', 'offline_only', 'off'])
+        && (!('aiPersonaNotes' in data) || (data.aiPersonaNotes is string && data.aiPersonaNotes.size() <= 2000))
         && data.updatedAt is timestamp
         && isValidId(data.updatedBy);
     }
@@ -390,12 +417,17 @@ service cloud.firestore {
               isOwner(threadId)
               && incoming().senderRole == 'system'
               && incoming().messageType == 'text'
-              && exists(/databases/$(database)/documents/settings/public)
+              && incoming().mediaUrl == ''
               && (
-                ('greetingMessage' in get(/databases/$(database)/documents/settings/public).data
-                  && incoming().text == get(/databases/$(database)/documents/settings/public).data.greetingMessage)
-                || ('offlineAutoReply' in get(/databases/$(database)/documents/settings/public).data
-                  && incoming().text == get(/databases/$(database)/documents/settings/public).data.offlineAutoReply)
+                !exists(/databases/$(database)/documents/settings/public)
+                || !('aiEnabled' in get(/databases/$(database)/documents/settings/public).data)
+                || get(/databases/$(database)/documents/settings/public).data.aiEnabled == true
+                || (
+                  ('greetingMessage' in get(/databases/$(database)/documents/settings/public).data
+                    && incoming().text == get(/databases/$(database)/documents/settings/public).data.greetingMessage)
+                  || ('offlineAutoReply' in get(/databases/$(database)/documents/settings/public).data
+                    && incoming().text == get(/databases/$(database)/documents/settings/public).data.offlineAutoReply)
+                )
               )
             )
           );
@@ -409,6 +441,71 @@ service cloud.firestore {
             && resource.data.createdAt + duration.value(59, 'm') <= request.time
           )
         );
+      }
+
+      // /threads/{threadId}/mediaAssets/{mediaId}
+      match /mediaAssets/{mediaId} {
+        allow get: if isSignedIn() && isValidId(threadId) && isValidId(mediaId) && (
+          isOwner(threadId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (isOwner(threadId) || isAdmin());
+        allow create: if isVerifiedClient()
+          && isValidId(threadId)
+          && isValidId(mediaId)
+          && isValidMediaAsset(incoming())
+          && incoming().threadId == threadId
+          && incoming().uploaderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (isOwner(threadId) || isAdmin());
+        allow update: if false;
+        allow delete: if isValidId(threadId) && isValidId(mediaId) && (
+          isAdmin()
+          || (
+            isVerifiedClient()
+            && isOwner(threadId)
+            && (
+              resource.data.uploaderId == request.auth.uid
+              || (
+                resource.data.createdAt is timestamp
+                && resource.data.createdAt + duration.value(59, 'm') <= request.time
+              )
+            )
+          )
+        );
+
+        // /threads/{threadId}/mediaAssets/{mediaId}/chunks/{chunkId}
+        match /chunks/{chunkId} {
+          allow get: if isSignedIn() && isValidId(threadId) && isValidId(mediaId) && isValidId(chunkId) && (
+            isOwner(threadId) || isAdmin()
+          );
+          allow list: if isSignedIn() && (isOwner(threadId) || isAdmin());
+          allow create: if isVerifiedClient()
+            && isValidId(threadId)
+            && isValidId(mediaId)
+            && isValidId(chunkId)
+            && isValidMediaChunk(incoming())
+            && incoming().threadId == threadId
+            && incoming().mediaId == mediaId
+            && incoming().uploaderId == request.auth.uid
+            && incoming().createdAt == request.time
+            && (isOwner(threadId) || isAdmin())
+            && get(/databases/$(database)/documents/threads/$(threadId)/mediaAssets/$(mediaId)).data.uploaderId == request.auth.uid;
+          allow update: if false;
+          allow delete: if isValidId(threadId) && isValidId(mediaId) && isValidId(chunkId) && (
+            isAdmin()
+            || (
+              isVerifiedClient()
+              && isOwner(threadId)
+              && (
+                resource.data.uploaderId == request.auth.uid
+                || (
+                  resource.data.createdAt is timestamp
+                  && resource.data.createdAt + duration.value(59, 'm') <= request.time
+                )
+              )
+            )
+          );
+        }
       }
     }
 
@@ -455,7 +552,8 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'pageName', 'tagline', 'welcomePopupTitle',
             'welcomePopupSubtitle', 'greetingMessage', 'offlineAutoReply',
-            'adminAvatarURL', 'updatedAt', 'updatedBy'
+            'adminAvatarURL', 'aiEnabled', 'aiMode', 'aiPersonaNotes',
+            'updatedAt', 'updatedBy'
           ]))
         ||
         (settingId == 'links'

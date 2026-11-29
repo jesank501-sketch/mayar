@@ -54,6 +54,7 @@ export default function App() {
   const [popupOpen, setPopupOpen] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
 
   const pendingDemoMetaRef = useRef<{
     email: string;
@@ -80,6 +81,20 @@ export default function App() {
               data.offlineAutoReply || DEFAULT_PAGE_SETTINGS.offlineAutoReply,
             adminAvatarURL:
               data.adminAvatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL,
+            aiEnabled:
+              typeof data.aiEnabled === 'boolean'
+                ? data.aiEnabled
+                : DEFAULT_PAGE_SETTINGS.aiEnabled,
+            aiMode:
+              data.aiMode === 'always' ||
+              data.aiMode === 'offline_only' ||
+              data.aiMode === 'off'
+                ? data.aiMode
+                : DEFAULT_PAGE_SETTINGS.aiMode,
+            aiPersonaNotes:
+              typeof data.aiPersonaNotes === 'string'
+                ? data.aiPersonaNotes
+                : DEFAULT_PAGE_SETTINGS.aiPersonaNotes,
           });
         }
       },
@@ -170,6 +185,7 @@ export default function App() {
       }
 
       try {
+        setBootstrapError(null);
         const adminFlag = await checkIsAdmin(nextUser);
         setIsAdmin(adminFlag);
 
@@ -183,6 +199,13 @@ export default function App() {
         const savedPhoto = await ensureUserAndThread(nextUser, adminFlag, resolvedDemoMeta);
         setClientPhotoURL(savedPhoto);
         setProfileReady(true);
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'অ্যাকাউন্ট লোড করতে সাময়িক সমস্যা হয়েছে।';
+        setBootstrapError(msg);
+        setProfileReady(false);
       } finally {
         setAuthReady(true);
       }
@@ -339,6 +362,44 @@ export default function App() {
   };
 
   if (!authReady || (user && !profileReady)) {
+    if (user && bootstrapError) {
+      return (
+        <>
+          <OfflineIndicator lang={lang} />
+          <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+            <div className="max-w-sm w-full bg-white border border-rose-200 rounded-2xl p-6 shadow-sm text-center space-y-4">
+              <p className="text-sm font-semibold text-slate-900">
+                {lang === 'bn'
+                  ? 'সংযোগে সাময়িক সমস্যা হয়েছে'
+                  : 'Temporary connection issue'}
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {lang === 'bn'
+                  ? 'আপনার অ্যাকাউন্ট প্রোফাইল লোড করা যায়নি। অনুগ্রহ করে পেজটি রিলোড করুন অথবা পুনরায় সাইন ইন করুন।'
+                  : 'Could not load your profile right now. Please reload or sign in again.'}
+              </p>
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                >
+                  {lang === 'bn' ? 'রিলোড করুন' : 'Reload'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                >
+                  {lang === 'bn' ? 'সাইন আউট' : 'Sign Out'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      );
+    }
+
     return (
       <>
         <OfflineIndicator lang={lang} />

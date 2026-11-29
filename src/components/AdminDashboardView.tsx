@@ -57,10 +57,13 @@ import {
 } from '../services/chatService';
 import {
   AdminPresence,
+  AiChatMode,
   BroadcastCategory,
   BroadcastMessage,
   ChatMessage,
   ChatThread,
+  DEFAULT_AI_PERSONA_NOTES,
+  DEFAULT_PAGE_SETTINGS,
   FIELD_LIMITS,
   Language,
   MessageType,
@@ -2630,14 +2633,32 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setPhotoModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl cursor-pointer shrink-0"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>{lang === 'bn' ? 'প্রোফাইল ছবি বদলান' : 'Change Photo'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettingsForm((prev) => ({
+                      ...DEFAULT_PAGE_SETTINGS,
+                      adminAvatarURL: prev.adminAvatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL,
+                    }))
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl cursor-pointer shrink-0"
+                >
+                  <span>
+                    {lang === 'bn'
+                      ? 'টুম্পা রোমান্টিক প্রিসেট সেট করুন'
+                      : 'Apply Romantic Tumpa Preset'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPhotoModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl cursor-pointer shrink-0"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'প্রোফাইল ছবি বদলান' : 'Change Photo'}</span>
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleSaveSettings} className="space-y-4">
@@ -2752,6 +2773,144 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     ? 'আপনি লাইনে না থাকলে (অফলাইন অবস্থায়) কেউ মেসেজ পাঠালে সাথে সাথে এই বার্তাটি গিয়ে কাস্টমারকে ধরে রাখবে।'
                     : 'Sent automatically when a customer messages while you are offline so they stay engaged.'}
                 </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xs font-bold text-slate-900">
+                      {lang === 'bn'
+                        ? 'AI অটো-চ্যাট রেসপন্ডার (টুম্পা খাতুন)'
+                        : 'Auto-Chat Persona (Tumpa Khatun)'}
+                    </h2>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      {lang === 'bn'
+                        ? 'চালু থাকলে ক্লায়েন্ট মেসেজ দিলেই মানবিক ভঙ্গিতে সব পড়ে উত্তর দেবে ও খোঁজ-খবর নেবে।'
+                        : 'Automatically chats warmly with clients using natural replies without exposing automation.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettingsForm((prev) => {
+                        const nextEnabled = prev.aiEnabled === false;
+                        return {
+                          ...prev,
+                          aiEnabled: nextEnabled,
+                          aiMode: nextEnabled
+                            ? prev.aiMode === 'off' || !prev.aiMode
+                              ? 'always'
+                              : prev.aiMode
+                            : 'off',
+                        };
+                      })
+                    }
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                      settingsForm.aiEnabled !== false && settingsForm.aiMode !== 'off'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-200 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {settingsForm.aiEnabled !== false && settingsForm.aiMode !== 'off'
+                      ? lang === 'bn'
+                        ? 'চালু (ON)'
+                        : 'ON'
+                      : lang === 'bn'
+                        ? 'বন্ধ (OFF)'
+                        : 'OFF'}
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {lang === 'bn' ? 'কখন উত্তর দেবে' : 'Response Mode'}
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(
+                      [
+                        {
+                          value: 'always',
+                          bn: 'সবসময় চালু (সব ক্লায়েন্টে)',
+                          en: 'Always Active',
+                        },
+                        {
+                          value: 'offline_only',
+                          bn: 'শুধু আপনি অফলাইনে থাকলে',
+                          en: 'Only When Offline',
+                        },
+                        {
+                          value: 'off',
+                          bn: 'বন্ধ রাখুন',
+                          en: 'Turn Off',
+                        },
+                      ] as Array<{ value: AiChatMode; bn: string; en: string }>
+                    ).map((opt) => {
+                      const activeMode: AiChatMode =
+                        settingsForm.aiEnabled === false
+                          ? 'off'
+                          : settingsForm.aiMode || 'always';
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            setSettingsForm((prev) => ({
+                              ...prev,
+                              aiEnabled: opt.value !== 'off',
+                              aiMode: opt.value,
+                            }))
+                          }
+                          className={`px-3 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
+                            activeMode === opt.value
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {lang === 'bn' ? opt.bn : opt.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {lang === 'bn'
+                        ? 'পারসোনা ও আচরণের নির্দেশনা (টুম্পা খাতুন)'
+                        : 'Persona & Conversation Instructions'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          aiPersonaNotes: DEFAULT_AI_PERSONA_NOTES,
+                        }))
+                      }
+                      className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'ডিফল্ট ফিরিয়ে আনুন' : 'Reset Default'}
+                    </button>
+                  </div>
+                  <textarea
+                    rows={4}
+                    maxLength={FIELD_LIMITS.AI_PERSONA_NOTES_MAX}
+                    value={settingsForm.aiPersonaNotes ?? DEFAULT_AI_PERSONA_NOTES}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        aiPersonaNotes: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3.5 py-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:border-blue-500 focus:outline-none leading-relaxed"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {lang === 'bn'
+                      ? 'ক্লায়েন্টের কাছে কখনোই AI বা অটো-রিপ্লাই হিসেবে দেখাবে না — একদম আসল মানুষের মতোই চ্যাট দেখাবে।'
+                      : 'Clients never see any AI or bot indicators; replies appear completely human.'}
+                  </p>
+                </div>
               </div>
 
               {settingsSavedMsg && (

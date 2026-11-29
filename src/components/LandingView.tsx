@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   Bell,
+  Heart,
   Lock,
   MessageSquare,
   ShieldCheck,
-  Users,
+  Sparkles,
 } from 'lucide-react';
 import { AdminPresence, Language, PublicPageSettings } from '../types';
 import { formatRelativeTime } from '../utils/formatters';
@@ -33,53 +34,59 @@ export const LandingView: React.FC<LandingViewProps> = ({
 }) => {
   const [heroImgError, setHeroImgError] = useState(false);
 
-  const activeText = adminOnline
+  const isPersonaActive =
+    settings.aiEnabled !== false &&
+    (settings.aiMode === 'always' || (settings.aiMode === 'offline_only' && !adminOnline));
+  const showOnline = adminOnline || isPersonaActive;
+
+  const activeText = showOnline
     ? lang === 'bn'
-      ? 'অ্যাডমিন এখন অনলাইনে আছেন'
-      : 'Admin is active now'
+      ? 'এখন অনলাইনে আছেন · একান্তে কথা বলার জন্য ফ্রি'
+      : 'Active now · Ready for private chat'
     : adminPresence?.lastSeenAt
       ? lang === 'bn'
         ? `অফলাইন · শেষ দেখা ${formatRelativeTime(adminPresence.lastSeenAt, lang)} আগে`
         : `Offline · Last seen ${formatRelativeTime(adminPresence.lastSeenAt, lang)} ago`
       : lang === 'bn'
-        ? 'অ্যাডমিন অফলাইনে আছেন · মেসেজ রেখে যান'
-        : 'Admin is offline · Leave a message';
+        ? 'এখন একটু ব্যস্ত · মেসেজ দিয়ে রাখো'
+        : 'Away · Leave a sweet message';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-gradient-to-b from-rose-50/50 via-slate-50 to-white text-slate-900 flex flex-col">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-rose-100">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#top"
-            className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display"
+            className="inline-flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display"
           >
-            {settings.pageName}
+            <Heart className="w-4 h-4 text-rose-500 fill-rose-500 shrink-0" />
+            <span>{settings.pageName}</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
             <a
               href="#features"
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-rose-600 transition-colors whitespace-nowrap shrink-0"
             >
               {lang === 'bn' ? 'সুবিধাসমূহ' : 'Features'}
             </a>
             <a
               href="#privacy"
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-rose-600 transition-colors whitespace-nowrap shrink-0"
             >
-              {lang === 'bn' ? 'নিরাপত্তা' : 'Privacy'}
+              {lang === 'bn' ? 'গোপনীয়তা' : 'Privacy'}
             </a>
             <a
               href="#how-it-works"
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-rose-600 transition-colors whitespace-nowrap shrink-0"
             >
-              {lang === 'bn' ? 'কিভাবে কাজ করে' : 'How It Works'}
+              {lang === 'bn' ? 'একান্ত আড্ডা' : 'Private Date'}
             </a>
             <button
               type="button"
               onClick={onToggleLang}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hover:text-rose-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {lang === 'bn' ? 'English' : 'বাংলা'}
             </button>
@@ -90,9 +97,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <button
               type="button"
               onClick={onOpenChatPopup}
-              className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {lang === 'bn' ? 'ফ্রি চ্যাট করুন' : 'Chat Free'}
+              {lang === 'bn' ? 'চ্যাট শুরু করো' : 'Chat Free'}
             </button>
           </div>
         </div>
@@ -103,33 +110,36 @@ export const LandingView: React.FC<LandingViewProps> = ({
         <section className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-14 lg:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-center">
-              <p className="text-xs font-semibold text-blue-700 tracking-wide mb-2.5 sm:mb-3">
-                {lang === 'bn'
-                  ? 'সরাসরি মেসেঞ্জার কমিউনিকেশন · টেক্সট, অডিও ও ভিডিও'
-                  : 'Direct Messenger Communication · Text, Audio & Video'}
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 tracking-wide mb-2.5 sm:mb-3">
+                <Sparkles className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <span>
+                  {lang === 'bn'
+                    ? 'একান্ত ব্যক্তিগত রোমান্টিক চ্যাট · টেক্সট, ভয়েস ও ভিডিও'
+                    : 'Private Romantic Chat · Text, Voice & Video'}
+                </span>
               </p>
               <h1
                 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-slate-900 tracking-tight leading-tight"
                 style={{ textWrap: 'balance' }}
               >
                 {lang === 'bn'
-                  ? 'ফেসবুক গাইডলাইনের ঝামেলা ছাড়াই সরাসরি কথা বলুন'
-                  : 'Talk Directly With Our Page Admin Without Limits'}
+                  ? 'লুকোচুরি ছাড়াই একান্তে মন খুলে রোমান্টিক গল্প করো'
+                  : 'Talk Privately & Share Romantic Moments Without Limits'}
               </h1>
               <p className="mt-4 sm:mt-5 text-[15px] sm:text-base text-slate-600 leading-relaxed max-w-xl">
                 {lang === 'bn'
-                  ? 'লগইন করে সাথে সাথেই পেজ অ্যাডমিনের সাথে রিয়েল-টাইম মেসেঞ্জারের মতো চ্যাট শুরু করুন। ভিডিও ও অডিও শেয়ার করতে পারবেন সম্পূর্ণ ব্যক্তিগতভাবে।'
-                  : 'Sign in once and start real-time Messenger-style private conversations with text, voice notes, and video sharing.'}
+                  ? 'লগইন করেই সরাসরি আমার সাথে একান্ত চ্যাটে যুক্ত হয়ে যাও। মিষ্টি খুনসুটি, মনের কথা, ভয়েস ও ভিডিও সবকিছু শেয়ার করতে পারবে সম্পূর্ণ গোপনে।'
+                  : 'Sign in once to start a real-time, intimate one-on-one chat with text, voice notes, and private video sharing.'}
               </p>
 
               <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={onOpenChatPopup}
-                  className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2.5 px-6 py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-transform active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2.5 px-6 py-3 text-sm font-semibold text-white bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 rounded-xl shadow-sm transition-transform active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <MessageSquare className="w-4 h-4" />
-                  <span>{lang === 'bn' ? 'এখনই ফ্রি চ্যাট করুন' : 'Start Free Chat Now'}</span>
+                  <Heart className="w-4 h-4 fill-white/25" />
+                  <span>{lang === 'bn' ? 'এখনই একান্ত চ্যাট শুরু করো' : 'Start Private Chat Now'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <PWAInstallButton lang={lang} variant="primary" />
@@ -139,7 +149,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <span
                       aria-hidden="true"
                       className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                        adminOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                        showOnline ? 'bg-emerald-500' : 'bg-slate-400'
                       }`}
                     />
                     <span>{activeText}</span>
@@ -149,18 +159,18 @@ export const LandingView: React.FC<LandingViewProps> = ({
             </div>
 
             <div className="lg:col-span-6 flex">
-              <div className="w-full rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm flex items-center justify-center min-h-[300px]">
+              <div className="w-full rounded-2xl overflow-hidden border border-rose-100 bg-white shadow-sm flex items-center justify-center min-h-[300px]">
                 {!heroImgError ? (
                   <img
                     src={HERO_IMAGE_URL}
-                    alt={lang === 'bn' ? 'সরাসরি মেসেঞ্জার চ্যাট ডেস্কটপ' : 'Direct Messenger Workspace'}
+                    alt={lang === 'bn' ? 'একান্ত রোমান্টিক মেসেঞ্জার চ্যাট' : 'Private Romantic Messenger'}
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgError(true)}
                     className="w-full h-full object-cover"
                   />
                 ) : (
                   <div className="p-10 text-center text-slate-500">
-                    <MessageSquare className="w-10 h-10 mx-auto mb-3 text-blue-600" />
+                    <Heart className="w-10 h-10 mx-auto mb-3 text-rose-500" />
                     <p className="text-sm font-medium text-slate-700">{settings.pageName}</p>
                   </div>
                 )}
@@ -170,47 +180,47 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </section>
 
         {/* Core Capabilities Row */}
-        <section id="features" className="border-t border-slate-200 bg-white">
+        <section id="features" className="border-t border-rose-100 bg-white">
           <div className="max-w-6xl mx-auto px-6 py-14 grid grid-cols-1 md:grid-cols-3 gap-8">
             <div id="privacy" className="space-y-2.5">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
                 <Lock className="w-5 h-5" />
               </div>
               <h2 className="text-lg font-semibold text-slate-900">
-                {lang === 'bn' ? 'একান্ত ব্যক্তিগত চ্যাট' : 'Strict Client Isolation'}
+                {lang === 'bn' ? '১০০% একান্ত ও গোপনীয়' : 'Strict 1-on-1 Privacy'}
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
                 {lang === 'bn'
-                  ? 'আপনি শুধু অ্যাডমিনের সাথেই কথা বলতে পারবেন। অন্য কোনো ভিজিটর বা ক্লায়েন্ট আপনার প্রোফাইল বা মেসেজ দেখতে পারবে না।'
-                  : 'You communicate strictly with the page admin. Other clients cannot view your messages, name, or profile.'}
+                  ? 'এখানে শুধু তোমার আর আমার একান্ত গল্প। অন্য কোনো ভিজিটর কখনোই তোমার প্রোফাইল বা মেসেজ দেখতে পারবে না।'
+                  : 'Strictly private conversation between just the two of us. Nobody else can ever see your profile or messages.'}
               </p>
             </div>
 
             <div id="how-it-works" className="space-y-2.5">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                <Users className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                <Heart className="w-5 h-5" />
               </div>
               <h2 className="text-lg font-semibold text-slate-900">
-                {lang === 'bn' ? 'ভিডিও, অডিও ও টেক্সট শেয়ার' : 'Video, Audio & Text'}
+                {lang === 'bn' ? 'ছবি, ভয়েস ও ভিডিও আদান-প্রদান' : 'Photos, Voice & Video'}
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
                 {lang === 'bn'
-                  ? 'চ্যাটের মধ্যেই সরাসরি ভয়েস মেসেজ রেকর্ড, অডিও ক্লিপ এবং ভিডিও ফাইল বা লিংক আদান-প্রদান করা যায়।'
-                  : 'Share voice recordings, audio files, and video clips directly inside your real-time Messenger thread.'}
+                  ? 'চ্যাটের মধ্যেই সরাসরি মনের কথা, ভয়েস নোট, ছবি এবং প্রিয় ভিডিও মুহূর্ত শেয়ার করতে পারবে নিশ্চিন্তে।'
+                  : 'Share heartfelt text, voice notes, photos, and videos seamlessly inside your private chat thread.'}
               </p>
             </div>
 
             <div className="space-y-2.5">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
                 <Bell className="w-5 h-5" />
               </div>
               <h2 className="text-lg font-semibold text-slate-900">
-                {lang === 'bn' ? 'তাৎক্ষণিক পেজ আপডেট' : 'Instant Page Announcements'}
+                {lang === 'bn' ? 'সাথে সাথে রিপ্লাই ও অ্যালার্ট' : 'Instant Replies & Alerts'}
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
                 {lang === 'bn'
-                  ? 'অ্যাডমিনের পাঠানো গুরুত্বপূর্ণ নোটিশ বা অফার সরাসরি আপনার চ্যাট ইনবক্সেই সাথে সাথে পেয়ে যাবেন।'
-                  : 'Important announcements and updates sent by the page admin arrive directly inside your chat timeline.'}
+                  ? 'মেসেজ পাঠালেই দ্রুত উত্তর আর নোটিফিকেশন অ্যালার্ট, যেন কোনো মিষ্টি মুহূর্ত মিস না হয়।'
+                  : 'Get instant responses and mobile notifications so you never miss a sweet moment.'}
               </p>
             </div>
           </div>
@@ -218,12 +228,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-slate-50">
+      <footer className="border-t border-rose-100 bg-rose-50/30">
         <div className="max-w-6xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-slate-400" />
+            <ShieldCheck className="w-4 h-4 text-rose-400" />
             <span>
-              {settings.pageName} · {lang === 'bn' ? 'নিরাপদ সরাসরি যোগাযোগ' : 'Secure Direct Messaging'}
+              {settings.pageName} · {lang === 'bn' ? 'নিরাপদ একান্ত কথোপকথন' : 'Secure Private Chat'}
             </span>
           </div>
           <button
@@ -240,10 +250,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
       <button
         type="button"
         onClick={onOpenChatPopup}
-        className="fixed bottom-safe right-4 sm:right-5 z-40 min-h-[48px] inline-flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-full shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+        className="fixed bottom-safe right-4 sm:right-5 z-40 min-h-[48px] inline-flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-white bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 rounded-full shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
       >
         <MessageSquare className="w-4 h-4" />
-        <span>{lang === 'bn' ? 'চ্যাট করুন ফ্রি' : 'Chat Free'}</span>
+        <span>{lang === 'bn' ? 'চ্যাট করো ফ্রি' : 'Chat Free'}</span>
       </button>
     </div>
   );

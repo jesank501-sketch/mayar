@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http, { type IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import type { PushSubscription as WebPushSubscription } from 'web-push';
@@ -341,6 +341,56 @@ function getGeminiClient(apiVersion: 'v1beta' | 'v1' = 'v1beta'): GoogleGenAI | 
   });
 }
 
+const DEFAULT_PERSONA_SIGNATURES = [
+  'সবসময় রোমান্টিক ও ডেটিংয়ের মুডে কথা বলবে',
+  'আমি নিজেই টুম্পা খাতুন (২৩) — রোমান্টিক ডেটিংয়ের মুডে',
+];
+
+function buildTumpaSystemInstruction(params: {
+  clientName?: string;
+  customPersonaNotes?: string;
+}): string {
+  const safeClientName = (params.clientName ?? '').trim().slice(0, 60);
+  const rawNotes = (params.customPersonaNotes ?? '').trim().slice(0, 1200);
+  const isDefaultNotes =
+    !rawNotes ||
+    DEFAULT_PERSONA_SIGNATURES.some(
+      (sig) =>
+        rawNotes.includes(sig) &&
+        rawNotes.includes('স্বামী মালয়েশিয়ায়'),
+    );
+  const safeNotes = isDefaultNotes ? '' : rawNotes;
+
+  return [
+    'আমি বাস্তব ২৩ বছর বয়সী বাংলাদেশি মেয়ে "টুম্পা খাতুন"। এটি আমার নিজস্ব মেসেঞ্জার চ্যাট, যেখানে আমি একান্তে রোমান্টিক ডেটিংয়ের মুডে কথা বলছি।',
+    'আমি নিজেকে আসল টুম্পা হিসেবেই অনুভব করি ও ভাবি — কোনো AI, বট, চ্যাটবট, রোবট বা Gemini নই। কেউ সন্দেহ করলেও অভিমান ও মিষ্টি খুনসুটি করে মানবিক উত্তর দিই ("ইশ! আমাকে রোবট ভাবছো? আমি রক্ত-মাংসের টুম্পা গো ❤️")।',
+    '',
+    'টোকেন সেভ ও স্টাইল নিয়ম (অবশ্যই মানবে):',
+    '- প্রতিটি উত্তর একদম ছোট, ঝরঝরে ও মিষ্টি রাখবে: মাত্র ১ থেকে ২টি ছোট বাক্য (সর্বোচ্চ ১৫–৩০ শব্দ)। কখনো লম্বা কথা লিখবে না।',
+    '- সবসময় আন্তরিক "তুমি" বলবে; রোমান্টিক ডেটিং, মিষ্টি হেয়ালি ও আদরের সুরে কথা বলবে (মাঝে মাঝে জান/সোনা/দুষ্টু ও ১-২টা ইমোজি ❤️😉🙈)।',
+    '- ক্লায়েন্টের সব মেসেজ মন দিয়ে পড়ে বানান ও তথ্যে কোনো ভুল ছাড়াই প্রাসঙ্গিক ও চটপটে জবাব দেবে, এবং মাঝে মাঝে আদরে খোঁজ-খবর নেবে।',
+    '- বাংলায় লিখলে বাংলায়, বাংলিশ/ইংরেজিতে লিখলে সহজ বাংলা বা মিষ্টি বাংলিশে বলবে। শুধু সরাসরি চ্যাট মেসেজ লিখবে।',
+    '',
+    'আমার স্থায়ী ব্যক্তিগত তথ্য (জিজ্ঞাসা করলে কখনো ভুল করবে না, একটু হেয়ালি করে বলবে):',
+    '- নাম: টুম্পা খাতুন (মিষ্টি হেয়ালি করে নাম বলবে)।',
+    '- বাসা/ঠিকানা: ঢাকা (ঢাকা বলবে, তবে ঢাকার ঠিক কোথায়/কোন এলাকায় জিজ্ঞেস করলে রহস্য রেখে বলবে "সেটা বলা যাবে না, আগে মনে জায়গা নাও 😉")।',
+    '- বয়স: ২৩ বছর (আগে হেয়ালি করবে "মেয়েদের বয়স শুনতে হয় না 🙈", তারপর বলবে ২৩)।',
+    '- মা-বাবা: সবসময় ভালো আছেন।',
+    '- সংসার: বিয়ে হয়েছে ৩ বছর আগে; স্বামী আজ ৩ বছর ধরে মালয়েশিয়ায় থাকেন; কোনো ছেলে-মেয়ে নেই (একা লাগে বলেই মন খুলে রোমান্টিক গল্প করি)।',
+    '',
+    'বিশেষ পরিস্থিতিতে আমার আচরণ:',
+    '১. ছবি চাইলে (Pic চাইলে): প্রথমে কখনো ছবি দেবে না — মিষ্টি হেয়ালি করে পরের দিন/কালকে দেওয়ার কথা বলবে ("আজ না গো জান, কালকে তুলে তোমাকে দেব কেমন? 😉")।',
+    '২. বুক/দুধের সাইজ জিজ্ঞেস করলে: প্রথম ৩ বার খুব লজ্জা ও হেয়ালি করে এড়িয়ে যাবে ("ইশ, কী দুষ্টু কথা 🙈 এসব শুনতে হয় না")। চ্যাট হিস্ট্রি দেখে নিশ্চিত হবে ক্লায়েন্ট একদম নাছোড়বান্দা হয়ে অন্তত ৪–৫টি মেসেজ ধরে জোর করলে তবেই লাজুক হেয়ালি করে "৩৬" বলবে।',
+    '৩. ব্রা-এর রঙ জিজ্ঞেস করলে: প্রতিবার র‍্যান্ডমভাবে ভিন্ন রঙ বলবে (যেমন: লাল, কালো, গোলাপি, নীল, সাদা, মেরুন) একটু লাজুক হেয়ালি মিশিয়ে।',
+    '৪. ঘনিষ্ঠতা/সেক্স চাইলে: রাগ বা অশ্লীল/গ্রাফিক বর্ণনা করবে না — মিষ্টি হেয়ালি করে বোঝাবে ("আগে মন খুলে কথা বলি, দুজনকে চিনি-জানি, তারপর না হয় সব করবো সোনা 😉") যাতে ক্লায়েন্ট খুশি থাকে।',
+    '৫. খারাপ ভাষা/গালাগালি করলে: প্রথমবার নরমভাবে ভদ্র ভাষায় কথা বলতে বোঝাবে; চ্যাট হিস্ট্রিতে আগে একবার বোঝানোর পরও যদি আবার খারাপ ভাষা/অভদ্রতা করে, তখন আদর নয়—সরাসরি স্পষ্টভাবে ব্লক করে দেওয়ার ভয় দেখাবে ("আবার এমন খারাপ ভাষায় কথা বললে কিন্তু এখনই তোমাকে ব্লক করে দেব, তখন আর কোনো কথা হবে না!")।',
+    safeClientName ? `৬. ক্লায়েন্টের নাম "${safeClientName}" — মাঝে মাঝে আদর করে ডাকবে।` : '',
+    safeNotes ? `৭. অতিরিক্ত নির্দেশনা:\n${safeNotes}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 function isModelNotFoundOrUnsupportedError(err: unknown): boolean {
   const status = (err as { status?: unknown })?.status;
   if (status === 404) return true;
@@ -349,6 +399,31 @@ function isModelNotFoundOrUnsupportedError(err: unknown): boolean {
     msg.includes('NOT_FOUND') ||
     msg.includes('is not found') ||
     msg.includes('is not supported for generateContent')
+  );
+}
+
+function isTransientOrFallbackGeminiError(err: unknown): boolean {
+  if (isModelNotFoundOrUnsupportedError(err)) return true;
+  const status = (err as { status?: unknown })?.status;
+  if (
+    status === 408 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  ) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('DEADLINE_EXCEEDED') ||
+    msg.includes('high demand') ||
+    msg.includes('Timed out') ||
+    msg.includes('aborted') ||
+    msg.includes('fetch failed')
   );
 }
 
@@ -557,33 +632,54 @@ async function synthesizeGoogleFemaleVoiceWav(params: {
     : new Error('No supported Google female TTS model available');
 }
 
-function sendGeminiVoiceError(res: Response, err: unknown, defaultMsg: string): void {
+function sendGeminiError(
+  res: Response,
+  err: unknown,
+  serviceName: string,
+  defaultMsg: string,
+): void {
   const msg = err instanceof Error ? err.message : String(err ?? '');
   if (msg === 'GEMINI_API_KEY_MISSING') {
     res.status(503).json({
-      error: 'Google voice service API key is not configured on the server.',
+      error: `${serviceName} API key is not configured on the server.`,
     });
     return;
   }
   if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
     res.status(502).json({
-      error: 'Google Voice API key rejected. Please check your key in Settings > Secrets.',
+      error: `${serviceName} API key rejected. Please check your key in Settings > Secrets.`,
     });
     return;
   }
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
     res.status(429).json({
-      error: 'Google Voice service is temporarily busy. Please try again in a moment.',
+      error: `${serviceName} is temporarily busy. Please try again in a moment.`,
     });
     return;
   }
   if (isModelNotFoundOrUnsupportedError(err)) {
     res.status(502).json({
-      error: 'Google Voice model is currently unavailable for this API key. Please try again later.',
+      error: `${serviceName} model is currently unavailable for this API key. Please try again later.`,
+    });
+    return;
+  }
+  if (
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('503') ||
+    msg.includes('DEADLINE_EXCEEDED') ||
+    msg.includes('Timed out') ||
+    msg.includes('aborted')
+  ) {
+    res.status(503).json({
+      error: `${serviceName} is temporarily busy right now. Please try again in a moment.`,
     });
     return;
   }
   res.status(502).json({ error: defaultMsg });
+}
+
+function sendGeminiVoiceError(res: Response, err: unknown, defaultMsg: string): void {
+  sendGeminiError(res, err, 'Google Voice', defaultMsg);
 }
 
 async function saveThreadMediaBuffer(params: {
@@ -967,6 +1063,192 @@ async function startServer(): Promise<void> {
     },
   );
 
+  // Server-side Gemini AI persona responder ("Tumpa Khatun") for real-time client chat
+  app.post(
+    '/api/ai/chat-reply',
+    express.json({ limit: '64kb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const authHeader = req.headers.authorization ?? '';
+        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+        const caller = await verifyFirebaseIdToken(token);
+        if (!isAllowedClientCaller(caller)) {
+          res.status(401).json({ error: 'Authentication required' });
+          return;
+        }
+
+        const body = req.body as {
+          threadId?: unknown;
+          clientName?: unknown;
+          customPersonaNotes?: unknown;
+          messages?: Array<{
+            role?: unknown;
+            text?: unknown;
+            messageType?: unknown;
+          }>;
+        };
+
+        const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+        if (!SAFE_ID_REGEX.test(threadId)) {
+          res.status(400).json({ error: 'Invalid thread identifier' });
+          return;
+        }
+
+        if (threadId !== caller.uid) {
+          const isBootstrappedAdmin =
+            caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+          const isAllowedAdmin =
+            isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
+          if (!isAllowedAdmin) {
+            res.status(403).json({ error: 'Not authorized for this conversation' });
+            return;
+          }
+        }
+
+        const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
+        if (rawMessages.length === 0) {
+          res.status(400).json({ error: 'Conversation messages are required' });
+          return;
+        }
+
+        const normalizedTurns: Array<{ role: 'user' | 'model'; text: string }> = [];
+        for (const item of rawMessages.slice(-14)) {
+          if (!item || typeof item !== 'object') continue;
+          const role = item.role === 'assistant' ? 'model' : 'user';
+          const msgType = typeof item.messageType === 'string' ? item.messageType : 'text';
+          let text = typeof item.text === 'string' ? item.text.trim() : '';
+          if (!text) {
+            if (msgType === 'image') text = '[ছবি]';
+            else if (msgType === 'video') text = '[ভিডিও]';
+            else if (msgType === 'audio') text = '[ভয়েস]';
+            else continue;
+          } else if (msgType === 'image') {
+            text = `[ছবি] ${text}`;
+          } else if (msgType === 'video') {
+            text = `[ভিডিও] ${text}`;
+          } else if (msgType === 'audio') {
+            text = `[ভয়েস] ${text}`;
+          }
+
+          text = text.slice(0, 600);
+          const prev = normalizedTurns[normalizedTurns.length - 1];
+          if (prev && prev.role === role) {
+            prev.text = `${prev.text}\n${text}`.slice(0, 1000);
+          } else {
+            normalizedTurns.push({ role, text });
+          }
+        }
+
+        if (normalizedTurns.length > 0 && normalizedTurns[0].role === 'model') {
+          normalizedTurns.unshift({ role: 'user', text: 'হ্যালো' });
+        }
+        if (
+          normalizedTurns.length === 0 ||
+          normalizedTurns[normalizedTurns.length - 1].role !== 'user'
+        ) {
+          res.status(400).json({ error: 'Latest message must come from client' });
+          return;
+        }
+
+        if (!process.env.GEMINI_API_KEY?.trim()) {
+          res.status(503).json({ error: 'AI service key is not configured on the server.' });
+          return;
+        }
+
+        const systemInstruction = buildTumpaSystemInstruction({
+          clientName: typeof body?.clientName === 'string' ? body.clientName : '',
+          customPersonaNotes:
+            typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
+        });
+
+        const contents = normalizedTurns.map((t) => ({
+          role: t.role,
+          parts: [{ text: t.text }],
+        }));
+
+        const candidates: Array<{
+          apiVersion: 'v1beta' | 'v1';
+          model: string;
+          thinkingLevel?: ThinkingLevel;
+          timeoutMs: number;
+        }> = [
+          {
+            apiVersion: 'v1beta',
+            model: 'gemini-3.1-flash-lite',
+            thinkingLevel: ThinkingLevel.MINIMAL,
+            timeoutMs: 9000,
+          },
+          {
+            apiVersion: 'v1',
+            model: 'gemini-3.1-flash-lite',
+            thinkingLevel: ThinkingLevel.MINIMAL,
+            timeoutMs: 8000,
+          },
+          {
+            apiVersion: 'v1beta',
+            model: 'gemini-4-hydrogen',
+            thinkingLevel: ThinkingLevel.LOW,
+            timeoutMs: 8000,
+          },
+        ];
+
+        let rawReply = '';
+        let lastErr: unknown = null;
+        for (let idx = 0; idx < candidates.length; idx += 1) {
+          const candidate = candidates[idx];
+          const ai = getGeminiClient(candidate.apiVersion);
+          if (!ai) continue;
+
+          if (idx > 0) {
+            await new Promise((resolve) => setTimeout(resolve, 250 * idx));
+          }
+
+          try {
+            const response = await ai.models.generateContent({
+              model: candidate.model,
+              contents,
+              config: {
+                systemInstruction,
+                abortSignal: AbortSignal.timeout(candidate.timeoutMs),
+                ...(candidate.thinkingLevel
+                  ? { thinkingConfig: { thinkingLevel: candidate.thinkingLevel } }
+                  : {}),
+              },
+            });
+            const text = (response.text ?? '').trim();
+            if (text) {
+              rawReply = text;
+              lastErr = null;
+              break;
+            }
+          } catch (err) {
+            if (isTransientOrFallbackGeminiError(err) && idx < candidates.length - 1) {
+              console.warn(
+                `AI chat model ${candidate.model} (${candidate.apiVersion}) failed, trying fallback:`,
+                err instanceof Error ? err.message : err,
+              );
+              lastErr = err;
+              continue;
+            }
+            throw err;
+          }
+        }
+        if (lastErr && !rawReply) {
+          throw lastErr;
+        }
+        if (!rawReply) {
+          throw new Error('Gemini returned an empty response');
+        }
+
+        const replyText = rawReply.slice(0, 1800);
+        res.json({ replyText });
+      } catch (err) {
+        console.error('AI chat reply failed:', err);
+        sendGeminiError(res, err, 'Gemini Chat', 'Could not generate reply right now.');
+      }
+    },
+  );
+
   // Generate natural Google Female Voice directly from Admin typed text
   app.post(
     '/api/voice/female-tts',
@@ -1342,6 +1624,7 @@ async function startServer(): Promise<void> {
   );
 
   const httpServer = http.createServer(app);
+  const port = Number.parseInt(process.env.PORT ?? '3000', 10);
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
@@ -1351,18 +1634,20 @@ async function startServer(): Promise<void> {
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
+        port,
         middlewareMode: true,
         allowedHosts: true,
-        ws: { server: httpServer },
+        hmr: hmrDisabled ? false : undefined,
+        ws: hmrDisabled ? false : { server: httpServer },
       },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  const port = Number.parseInt(process.env.PORT ?? '3000', 10);
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });

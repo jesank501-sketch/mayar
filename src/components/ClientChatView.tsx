@@ -11,6 +11,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  AlertCircle,
   ArrowLeft,
   Bell,
   BellOff,
@@ -23,6 +24,7 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  RefreshCw,
   Reply,
   Shield,
   Video,
@@ -36,6 +38,7 @@ import {
   markThreadReadByClient,
   MESSAGE_RETENTION_MS,
   recordClientMessageSentForLinkCycle,
+  requestAiPersonaReply,
   sendMessageAtomic,
   sendOfflineAutoReplyIfPossible,
   updateUserProfilePhoto,
@@ -160,9 +163,19 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   const [incomingToast, setIncomingToast] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ReplyTarget | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [isAiTyping, setIsAiTyping] = useState(false);
+  const [aiErrorNotice, setAiErrorNotice] = useState<string | null>(null);
 
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const aiDebounceTimerRef = useRef<number | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const aiRequestSeqRef = useRef(0);
+  const lastAiContextRef = useRef<{
+    history: Array<{ role: 'client' | 'assistant'; text: string; messageType: MessageType }>;
+    shouldSendOfflineAutoReply: boolean;
+    lastAdminId: string;
+  } | null>(null);
   const lastMarkedClientReadMsRef = useRef<number>(0);
   const markingClientReadRef = useRef(false);
   const lastCleanupRunRef = useRef<number>(0);
@@ -176,6 +189,15 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   const langRef = useRef(lang);
   const offlineAutoReplySentRef = useRef<string | null>(null);
   const offlineMarkerStorageKey = `bartaconnect_offline_reply_${user.uid}`;
+
+  useEffect(() => {
+    return () => {
+      if (aiDebounceTimerRef.current) {
+        window.clearTimeout(aiDebounceTimerRef.current);
+      }
+      aiAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -267,8 +289,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
           title: settings.pageName,
           body:
             lang === 'bn'
-              ? 'নোটিফিকেশন চালু হয়েছে! অ্যাডমিন মেসেজ দিলে মোবাইলে সাথে সাথেই জানতে পারবেন।'
-              : 'Notifications enabled! You will be alerted whenever Admin replies.',
+              ? 'নোটিফিকেশন চালু হয়েছে! নতুন মেসেজ আসলেই সাথে সাথে জানতে পারবেন।'
+              : 'Notifications enabled! You will be alerted whenever a new message arrives.',
           tag: 'notif-enabled',
         });
       } else {
@@ -542,13 +564,13 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     return items;
   }, [messages, broadcasts, activeTab]);
 
-  // Scroll to bottom when new items arrive
+  // Scroll to bottom when new items arrive or typing indicator appears
   useEffect(() => {
-    if (activeTab === 'all' && timeline.length > prevTotalCountRef.current) {
+    if (activeTab === 'all' && (timeline.length > prevTotalCountRef.current || isAiTyping)) {
       scrollBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
     prevTotalCountRef.current = timeline.length;
-  }, [timeline.length, activeTab]);
+  }, [timeline.length, activeTab, isAiTyping]);
 
   useEffect(() => {
     return () => {
@@ -682,7 +704,160 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       void recordClientMessageSentForLinkCycle(user.uid, userLinkState);
     }
 
-    // Strictly send offline auto-reply ONCE per offline stretch until Admin replies
+    const runAiPersonaReply = (params: {
+      historySnapshot: Array<{
+        role: 'client' | 'assistant';
+        text: string;
+        messageType: MessageType;
+      }>;
+      fallbackOffline: boolean;
+      fallbackAdminId: string;
+      debounceMs: number;
+    }) => {
+      if (aiDebounceTimerRef.current) {
+        window.clearTimeout(aiDebounceTimerRef.current);
+      }
+      aiAbortRef.current?.abort();
+
+      const seq = aiRequestSeqRef.current + 1;
+      aiRequestSeqRef.current = seq;
+      setAiErrorNotice(null);
+      lastAiContextRef.current = {
+        history: params.historySnapshot,
+        shouldSendOfflineAutoReply: params.fallbackOffline,
+        lastAdminId: params.fallbackAdminId,
+      };
+
+      const execute = () => {
+        if (aiRequestSeqRef.current !== seq) return;
+        const controller = new AbortController();
+        aiAbortRef.current = controller;
+        setIsAiTyping(true);
+        const typingStartedAt = Date.now();
+
+        void (async () => {
+          try {
+            const aiResult = await requestAiPersonaReply({
+              user,
+              threadId: user.uid,
+              clientName: clientDisplayName,
+              messages: params.historySnapshot,
+              customPersonaNotes: settingsRef.current.aiPersonaNotes,
+              signal: controller.signal,
+            });
+
+            if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
+              return;
+            }
+
+            if (aiResult.replyText) {
+              const elapsed = Date.now() - typingStartedAt;
+              const minNaturalDelayMs = 450;
+              if (elapsed < minNaturalDelayMs) {
+                await new Promise((resolve) =>
+                  window.setTimeout(resolve, minNaturalDelayMs - elapsed),
+                );
+              }
+              if (controller.signal.aborted || aiRequestSeqRef.current !== seq) return;
+
+              await sendMessageAtomic({
+                threadId: user.uid,
+                sender: user,
+                senderRole: 'system',
+                text: aiResult.replyText,
+                messageType: 'text',
+                threadExists: true,
+                senderPhotoOverride: clientPhotoURL,
+                senderNameOverride: settingsRef.current.pageName,
+              });
+              setAiErrorNotice(null);
+              lastAiContextRef.current = null;
+              return;
+            }
+
+            if (aiResult.error) {
+              setAiErrorNotice(aiResult.error);
+            }
+
+            if (params.fallbackOffline) {
+              offlineAutoReplySentRef.current = params.fallbackAdminId;
+              try {
+                window.localStorage.setItem(offlineMarkerStorageKey, params.fallbackAdminId);
+              } catch {
+                // Ignore
+              }
+              await sendOfflineAutoReplyIfPossible({
+                user,
+                settings: settingsRef.current,
+                clientPhotoURL,
+              });
+            }
+          } catch (err) {
+            if (!controller.signal.aborted && aiRequestSeqRef.current === seq) {
+              const msg =
+                err instanceof Error && err.message
+                  ? err.message
+                  : 'Could not deliver AI reply.';
+              setAiErrorNotice(msg);
+            }
+          } finally {
+            if (aiRequestSeqRef.current === seq) {
+              setIsAiTyping(false);
+            }
+          }
+        })();
+      };
+
+      if (params.debounceMs > 0) {
+        aiDebounceTimerRef.current = window.setTimeout(execute, params.debounceMs);
+      } else {
+        execute();
+      }
+    };
+
+    const aiMode = settings.aiMode ?? 'always';
+    const shouldUseAiReply =
+      settings.aiEnabled !== false &&
+      aiMode !== 'off' &&
+      (aiMode === 'always' || !adminOnline);
+
+    if (shouldUseAiReply) {
+      const effectiveReply = payload.replyTo ?? replyingTo;
+      const formatWithReply = (text: string, replyQuote?: string) =>
+        replyQuote && replyQuote.trim()
+          ? `[রিপ্লাই করছে "${replyQuote.trim().slice(0, 140)}" এর উত্তরে]: ${text}`
+          : text;
+
+      const historySnapshot: Array<{
+        role: 'client' | 'assistant';
+        text: string;
+        messageType: MessageType;
+      }> = [
+        ...messages.slice(-13).map((m) => ({
+          role: (m.senderRole === 'client' ? 'client' : 'assistant') as 'client' | 'assistant',
+          text: formatWithReply(m.text, m.replyToText),
+          messageType: m.messageType || 'text',
+        })),
+        {
+          role: 'client',
+          text: formatWithReply(payload.text, effectiveReply?.text),
+          messageType: payload.messageType,
+        },
+      ];
+
+      runAiPersonaReply({
+        historySnapshot,
+        fallbackOffline: shouldSendOfflineAutoReply,
+        fallbackAdminId: lastAdminId,
+        debounceMs: 350,
+      });
+      return;
+    }
+
+    setIsAiTyping(false);
+    setAiErrorNotice(null);
+
+    // Fallback: send static offline auto-reply ONCE per offline stretch when AI is off
     if (shouldSendOfflineAutoReply) {
       offlineAutoReplySentRef.current = lastAdminId;
       try {
@@ -696,6 +871,68 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         clientPhotoURL,
       });
     }
+  };
+
+  const handleRetryAiReply = () => {
+    const saved = lastAiContextRef.current;
+    if (!saved || saved.history.length === 0) {
+      setAiErrorNotice(null);
+      return;
+    }
+
+    if (aiDebounceTimerRef.current) {
+      window.clearTimeout(aiDebounceTimerRef.current);
+    }
+    aiAbortRef.current?.abort();
+
+    const seq = aiRequestSeqRef.current + 1;
+    aiRequestSeqRef.current = seq;
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    setAiErrorNotice(null);
+    setIsAiTyping(true);
+
+    void (async () => {
+      try {
+        const aiResult = await requestAiPersonaReply({
+          user,
+          threadId: user.uid,
+          clientName: clientDisplayName,
+          messages: saved.history,
+          customPersonaNotes: settingsRef.current.aiPersonaNotes,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
+          return;
+        }
+        if (aiResult.replyText) {
+          await sendMessageAtomic({
+            threadId: user.uid,
+            sender: user,
+            senderRole: 'system',
+            text: aiResult.replyText,
+            messageType: 'text',
+            threadExists: true,
+            senderPhotoOverride: clientPhotoURL,
+            senderNameOverride: settingsRef.current.pageName,
+          });
+          setAiErrorNotice(null);
+          lastAiContextRef.current = null;
+        } else if (aiResult.error) {
+          setAiErrorNotice(aiResult.error);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted && aiRequestSeqRef.current === seq) {
+          const msg =
+            err instanceof Error && err.message ? err.message : 'Could not deliver AI reply.';
+          setAiErrorNotice(msg);
+        }
+      } finally {
+        if (aiRequestSeqRef.current === seq) {
+          setIsAiTyping(false);
+        }
+      }
+    })();
   };
 
   const activeRotatingLink = useMemo(
@@ -749,34 +986,57 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     let lastId: string | null = null;
     let lastSeenId: string | null = null;
     const adminReadMs = thread?.adminLastReadAt ? thread.adminLastReadAt.toMillis() : null;
-    for (const m of messages) {
+    let seenNonGreetingReplyAfterIndex = -1;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (
+        m.senderRole === 'admin' ||
+        (m.senderRole === 'system' && m.text !== settings.greetingMessage)
+      ) {
+        seenNonGreetingReplyAfterIndex = i;
+        break;
+      }
+    }
+    for (let i = 0; i < messages.length; i += 1) {
+      const m = messages[i];
       if (m.senderRole !== 'client') continue;
       lastId = m.id;
+      const repliedAfterClient = i < seenNonGreetingReplyAfterIndex;
       const isSeen = Boolean(
-        m.createdAt &&
-          thread &&
-          (adminReadMs !== null
-            ? m.createdAt.toMillis() <= adminReadMs
-            : thread.unreadByAdmin === 0),
+        repliedAfterClient ||
+          (m.createdAt &&
+            thread &&
+            (adminReadMs !== null
+              ? m.createdAt.toMillis() <= adminReadMs
+              : thread.unreadByAdmin === 0)),
       );
       if (isSeen) {
         lastSeenId = m.id;
       }
     }
     return { lastClientMsgId: lastId, lastSeenClientMsgId: lastSeenId };
-  }, [messages, thread]);
+  }, [messages, thread, settings.greetingMessage]);
 
-  const adminStatusLabel = adminOnline
+  const isPersonaActiveNow =
+    settings.aiEnabled !== false &&
+    (settings.aiMode === 'always' ||
+      (settings.aiMode === 'offline_only' && !adminOnline));
+
+  const adminStatusLabel = isAiTyping
     ? lang === 'bn'
-      ? 'এখন অনলাইনে আছেন'
-      : 'Active now'
-    : adminPresence?.lastSeenAt
+      ? 'লিখছেন...'
+      : 'Typing...'
+    : adminOnline || isPersonaActiveNow
       ? lang === 'bn'
-        ? `অফলাইন · শেষ দেখা ${formatRelativeTime(adminPresence.lastSeenAt, lang)} আগে`
-        : `Offline · Last seen ${formatRelativeTime(adminPresence.lastSeenAt, lang)} ago`
-      : lang === 'bn'
-        ? 'অফলাইন · মেসেজ রেখে যান'
-        : 'Offline · Leave a message';
+        ? 'এখন অনলাইনে আছেন'
+        : 'Active now'
+      : adminPresence?.lastSeenAt
+        ? lang === 'bn'
+          ? `অফলাইন · শেষ দেখা ${formatRelativeTime(adminPresence.lastSeenAt, lang)} আগে`
+          : `Offline · Last seen ${formatRelativeTime(adminPresence.lastSeenAt, lang)} ago`
+        : lang === 'bn'
+          ? 'অফলাইন · মেসেজ রেখে যান'
+          : 'Offline · Leave a message';
 
   return (
     <div className="h-[100dvh] w-full bg-slate-100 flex flex-col overflow-hidden">
@@ -827,7 +1087,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       </header>
 
       {/* Messenger Split Container */}
-      <div className="flex-1 flex min-h-0 max-w-6xl w-full mx-auto bg-white lg:my-4 lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-sm overflow-hidden">
+      <div className="flex-1 flex min-h-0 max-w-6xl w-full mx-auto bg-white lg:my-4 lg:rounded-2xl lg:border lg:border-rose-100 lg:shadow-sm overflow-hidden">
         {/* Left Sidebar */}
         <aside
           className={`${
@@ -836,16 +1096,16 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         >
           <div className="p-4 border-b border-slate-200">
             <h1 className="text-base font-bold text-slate-900">
-              {lang === 'bn' ? 'চ্যাট ইনবক্স' : 'Messages'}
+              {lang === 'bn' ? 'একান্ত চ্যাট' : 'Messages'}
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-rose-600/90 mt-0.5">
               {lang === 'bn'
-                ? 'শুধুমাত্র পেজ অ্যাডমিনের সাথে সংযুক্ত'
-                : 'Connected directly to Page Admin'}
+                ? 'একান্ত ব্যক্তিগত রোমান্টিক কথোপকথন'
+                : 'Private 1-on-1 conversation'}
             </p>
 
             {/* 3-Tab Segmented Navigation: Chat | Pics & Videos | Updates */}
-            <div className="mt-3 grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="mt-3 grid grid-cols-3 gap-1 p-1 bg-rose-50/70 rounded-lg">
               <button
                 type="button"
                 onClick={() => {
@@ -854,7 +1114,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 }}
                 className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-rose-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -868,7 +1128,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 }}
                 className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === 'media'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-rose-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -882,18 +1142,18 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 }}
                 className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === 'announcements'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-rose-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {lang === 'bn'
-                  ? `ঘোষণা (${broadcasts.length})`
-                  : `News (${broadcasts.length})`}
+                  ? `বার্তা (${broadcasts.length})`
+                  : `Notes (${broadcasts.length})`}
               </button>
             </div>
           </div>
 
-          {/* Single Admin Contact Row */}
+          {/* Single Contact Row */}
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
             <button
               type="button"
@@ -902,7 +1162,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 setMobileShowSidebar(false);
               }}
               className={`w-full flex items-center gap-3 p-3 rounded-xl text-left transition-colors cursor-pointer ${
-                activeTab === 'all' ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                activeTab === 'all' ? 'bg-rose-50/90 border border-rose-100' : 'hover:bg-slate-50'
               }`}
             >
               <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="lg" />
@@ -919,17 +1179,21 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                   <span
                     aria-hidden="true"
                     className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                      adminOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                      adminOnline || isPersonaActiveNow ? 'bg-emerald-500' : 'bg-slate-400'
                     }`}
                   />
                   <span className="truncate">
-                    {adminOnline
+                    {isAiTyping
                       ? lang === 'bn'
-                        ? 'অনলাইন'
-                        : 'Active now'
-                      : lang === 'bn'
-                        ? 'অফলাইন'
-                        : 'Offline'}
+                        ? 'লিখছেন...'
+                        : 'Typing...'
+                      : adminOnline || isPersonaActiveNow
+                        ? lang === 'bn'
+                          ? 'অনলাইন'
+                          : 'Active now'
+                        : lang === 'bn'
+                          ? 'অফলাইন'
+                          : 'Offline'}
                   </span>
                 </p>
               </div>
@@ -1019,7 +1283,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                   <span
                     aria-hidden="true"
                     className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                      adminOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                      adminOnline || isPersonaActiveNow ? 'bg-emerald-500' : 'bg-slate-400'
                     }`}
                   />
                   <span className="truncate">
@@ -1222,8 +1486,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                         ? 'নোটিফিকেশন বন্ধ করা আছে — মেসেজ অ্যালার্ট পেতে ব্রাউজার সেটিংস থেকে অনুমতি দিন।'
                         : 'Notifications are blocked — allow notifications in browser site settings for reply alerts.'
                       : lang === 'bn'
-                        ? 'অ্যাডমিন মেসেজ দিলে মোবাইলে নোটিফিকেশন পেতে চালু করুন'
-                        : 'Turn on mobile notifications to get instant alerts when Admin replies'}
+                        ? 'মেসেজ আসলেই মোবাইলে সাথে সাথে নোটিফিকেশন পেতে চালু করুন'
+                        : 'Turn on mobile notifications to get instant reply alerts'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1315,15 +1579,15 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               onClose={() => setActiveTab('all')}
             />
           ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-4 bg-slate-50/40">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-4 bg-gradient-to-b from-rose-50/45 via-white to-pink-50/35">
               {activeTab === 'all' && (
                 <div className="flex justify-center">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-[11px] text-slate-500">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-100 text-[11px] text-rose-700/80">
                     <Clock className="w-3 h-3 shrink-0" />
                     <span>
                       {lang === 'bn'
-                        ? '৬০ মিনিট পর পুরনো মেসেজ স্বয়ংক্রিয়ভাবে মুছে যায় (সর্বশেষ ৪টি থাকে)'
-                        : 'Messages older than 60m auto-delete (latest 4 kept)'}
+                        ? 'গোপনীয়তার জন্য ৬০ মিনিট পর পুরনো মেসেজ মুছে যায় (সর্বশেষ ৪টি থাকে)'
+                        : 'Older messages auto-clear after 60m for privacy (latest 4 kept)'}
                     </span>
                   </div>
                 </div>
@@ -1346,11 +1610,11 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 <div className="flex items-end gap-2.5 max-w-xl">
                   <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" />
                   <div className="space-y-1">
-                    <div className="bg-slate-100 text-slate-800 text-sm leading-relaxed px-4 py-3 rounded-2xl rounded-bl-sm">
+                    <div className="bg-white border border-rose-100 text-slate-800 text-sm leading-relaxed px-4 py-3 rounded-2xl rounded-bl-sm shadow-2xs">
                       {settings.greetingMessage}
                     </div>
                     <p className="text-[11px] text-slate-400 px-1">
-                      {settings.pageName} · {lang === 'bn' ? 'স্বাগতম বার্তা' : 'Greeting'}
+                      {settings.pageName}
                     </p>
                   </div>
                 </div>
@@ -1363,8 +1627,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               ) : timeline.length === 0 && activeTab === 'announcements' ? (
                 <div className="py-12 text-center text-sm text-slate-500">
                   {lang === 'bn'
-                    ? 'এখনো কোনো সাধারণ ঘোষণা প্রকাশ করা হয়নি।'
-                    : 'No page announcements yet.'}
+                    ? 'এখনো কোনো সাধারণ বার্তা প্রকাশ করা হয়নি।'
+                    : 'No announcements yet.'}
                 </div>
               ) : (
                 timeline.map((item) => {
@@ -1372,8 +1636,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                     const b = item.data;
                     return (
                       <div key={`b-${b.id}`} className="flex justify-center py-1">
-                        <div className="w-full max-w-lg bg-white border border-blue-200 rounded-2xl p-4 shadow-xs">
-                          <div className="flex items-center justify-between gap-2 text-xs text-blue-700 font-medium mb-1.5">
+                        <div className="w-full max-w-lg bg-white border border-rose-200 rounded-2xl p-4 shadow-xs">
+                          <div className="flex items-center justify-between gap-2 text-xs text-rose-700 font-medium mb-1.5">
                             <span className="inline-flex items-center gap-1.5">
                               <Megaphone className="w-3.5 h-3.5 shrink-0" />
                               <span>{getCategoryLabel(b.category, lang)}</span>
@@ -1408,7 +1672,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                       >
                         <div className="flex justify-end items-end gap-2">
                           <div className="max-w-[82%] sm:max-w-lg space-y-1 flex flex-col items-end">
-                            <div className="bg-blue-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm">
+                            <div className="bg-gradient-to-br from-rose-600 to-pink-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm shadow-2xs">
                               <MediaMessageContent
                                 message={m}
                                 isOwn={true}
@@ -1422,7 +1686,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                                 onClick={() => handleSelectReply(m)}
                                 aria-label={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
                                 title={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
                               >
                                 <Reply className="w-3 h-3" />
                                 <span>{lang === 'bn' ? 'রিপ্লাই' : 'Reply'}</span>
@@ -1432,7 +1696,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                               </span>
                             </div>
                             {isLastSeen && (
-                              <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-blue-600">
+                              <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-rose-600">
                                 <Avatar
                                   src={settings.adminAvatarURL}
                                   name={settings.pageName}
@@ -1466,7 +1730,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                       <div className="flex items-end gap-2.5 max-w-[85%] sm:max-w-lg">
                         <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" />
                         <div className="space-y-1">
-                          <div className="bg-slate-100 text-slate-900 px-4 py-2.5 rounded-2xl rounded-bl-sm">
+                          <div className="bg-white border border-rose-100 text-slate-900 px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-2xs">
                             <MediaMessageContent
                               message={m}
                               isOwn={false}
@@ -1477,9 +1741,6 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                           <div className="flex flex-wrap items-center gap-2 px-1">
                             <span className="text-[11px] text-slate-400 tabular-nums">
                               {settings.pageName}
-                              {m.senderRole === 'system'
-                                ? ` · ${lang === 'bn' ? 'অটো বার্তা' : 'Auto Reply'}`
-                                : ''}
                               {' · '}
                               {formatMessageTime(m.createdAt, lang)}
                             </span>
@@ -1488,7 +1749,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                               onClick={() => handleSelectReply(m)}
                               aria-label={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
                               title={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
                             >
                               <Reply className="w-3 h-3" />
                               <span>{lang === 'bn' ? 'রিপ্লাই' : 'Reply'}</span>
@@ -1501,7 +1762,47 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 })
               )}
 
+              {activeTab === 'all' && isAiTyping && (
+                <div className="flex items-end gap-2.5 max-w-xs">
+                  <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" />
+                  <div className="bg-white border border-rose-100 text-rose-500 px-4 py-3 rounded-2xl rounded-bl-sm shadow-2xs inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-400 animate-bounce [animation-delay:0ms]" />
+                    <span className="w-2 h-2 rounded-full bg-rose-400 animate-bounce [animation-delay:150ms]" />
+                    <span className="w-2 h-2 rounded-full bg-rose-400 animate-bounce [animation-delay:300ms]" />
+                  </div>
+                </div>
+              )}
+
               <div ref={scrollBottomRef} />
+            </div>
+          )}
+
+          {aiErrorNotice && (
+            <div className="px-4 sm:px-6 py-2 bg-rose-50 border-t border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span className="truncate">{aiErrorNotice}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {lastAiContextRef.current && (
+                  <button
+                    type="button"
+                    onClick={handleRetryAiReply}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 text-white hover:bg-rose-700 font-medium cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>{lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAiErrorNotice(null)}
+                  aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Dismiss'}
+                  className="p-1 rounded-md text-rose-600 hover:bg-rose-100 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 

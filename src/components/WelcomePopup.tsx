@@ -3,9 +3,9 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  Heart,
   Lock,
   MapPin,
-  MessageCircle,
   Phone,
   User,
   UserPlus,
@@ -73,23 +73,28 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
   const subtitle =
     lang === 'bn'
       ? settings.welcomePopupSubtitle
-      : 'Talk directly and privately with our page admin in real time without Facebook restrictions.';
+      : 'Talk directly and privately one-on-one in real time without limits.';
   const greeting =
     lang === 'bn'
       ? settings.greetingMessage
-      : 'Welcome! Send your message here anytime and our team will reply right away.';
+      : 'Hi there! Come chat with me privately anytime ❤️';
 
-  const statusText = adminOnline
+  const isPersonaActive =
+    settings.aiEnabled !== false &&
+    (settings.aiMode === 'always' || (settings.aiMode === 'offline_only' && !adminOnline));
+  const showOnline = adminOnline || isPersonaActive;
+
+  const statusText = showOnline
     ? lang === 'bn'
-      ? 'অ্যাডমিন এখন অনলাইনে আছেন'
-      : 'Admin is active now'
+      ? 'এখন অনলাইনে আছেন · একান্তে কথা বলো'
+      : 'Active now · Ready to chat'
     : adminPresence?.lastSeenAt
       ? lang === 'bn'
         ? `অফলাইন · শেষ দেখা ${formatRelativeTime(adminPresence.lastSeenAt, lang)} আগে`
         : `Offline · Last seen ${formatRelativeTime(adminPresence.lastSeenAt, lang)} ago`
       : lang === 'bn'
-        ? 'অফলাইনে আছেন · মেসেজ দিলে অটো উত্তর পাবেন'
-        : 'Currently offline · Leave a message anytime';
+        ? 'এখন একটু ব্যস্ত · মেসেজ দিয়ে রাখো'
+        : 'Currently away · Leave a message anytime';
 
   const handleSwitchTab = (nextTab: AuthTabMode) => {
     setAuthTab(nextTab);
@@ -162,12 +167,12 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
       aria-modal="true"
       aria-labelledby="welcome-popup-title"
     >
-      <div className="relative w-full max-w-md bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92dvh] overflow-y-auto">
-        <div className="sm:hidden pt-2.5 pb-1 bg-blue-600 flex justify-center">
+      <div className="relative w-full max-w-md bg-white border border-rose-100 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92dvh] overflow-y-auto">
+        <div className="sm:hidden pt-2.5 pb-1 bg-gradient-to-r from-rose-600 to-pink-600 flex justify-center">
           <span className="w-10 h-1 rounded-full bg-white/40" aria-hidden="true" />
         </div>
         {/* Messenger-style header bar */}
-        <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-3.5 sm:py-4 bg-blue-600 text-white">
+        <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white">
           <div className="flex items-center gap-3 min-w-0">
             <Avatar
               src={settings.adminAvatarURL}
@@ -177,11 +182,11 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
             />
             <div className="min-w-0">
               <p className="text-sm font-semibold truncate">{settings.pageName}</p>
-              <p className="text-xs text-blue-100 truncate flex items-center gap-1.5">
+              <p className="text-xs text-rose-100 truncate flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
                   className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                    adminOnline ? 'bg-emerald-300' : 'bg-slate-300'
+                    showOnline ? 'bg-emerald-300' : 'bg-slate-300'
                   }`}
                 />
                 <span className="truncate">{statusText}</span>
@@ -192,7 +197,7 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
             type="button"
             onClick={onClose}
             aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close popup'}
-            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-blue-100 hover:text-white hover:bg-blue-700 transition-colors cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-rose-100 hover:text-white hover:bg-rose-700/80 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -201,9 +206,9 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
         {/* Body */}
         <div className="p-5 sm:p-6 pb-safe space-y-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-medium text-blue-700 mb-1">
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'তাৎক্ষণিক মেসেঞ্জার চ্যাট' : 'Instant Messenger Chat'}</span>
+            <div className="flex items-center gap-2 text-xs font-medium text-rose-700 mb-1">
+              <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
+              <span>{lang === 'bn' ? 'একান্ত রোমান্টিক চ্যাট' : 'Private Romantic Chat'}</span>
             </div>
             <h2
               id="welcome-popup-title"
@@ -214,35 +219,35 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
             <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">{subtitle}</p>
           </div>
 
-          {/* Preview incoming bubble from Admin */}
+          {/* Preview incoming bubble */}
           <div className="flex items-end gap-2.5">
             <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" />
-            <div className="bg-slate-100 text-slate-800 text-xs sm:text-sm leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-bl-sm max-w-[88%]">
+            <div className="bg-rose-50/80 border border-rose-100 text-slate-800 text-xs sm:text-sm leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-bl-sm max-w-[88%]">
               {greeting}
             </div>
           </div>
 
           {/* Demo Mode: Mobile Number + Name + Address + Password (No OTP needed) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/75 rounded-lg">
+          <div className="rounded-xl border border-rose-100 bg-rose-50/35 p-3.5 space-y-3">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-rose-100/70 rounded-lg">
               <button
                 type="button"
                 onClick={() => handleSwitchTab('register')}
                 className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   authTab === 'register'
-                    ? 'bg-white text-blue-700 shadow-xs'
+                    ? 'bg-white text-rose-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>{lang === 'bn' ? 'নতুন অ্যাকাউন্ট' : 'New Demo Account'}</span>
+                <span>{lang === 'bn' ? 'নতুন অ্যাকাউন্ট' : 'New Account'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSwitchTab('login')}
                 className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   authTab === 'login'
-                    ? 'bg-white text-blue-700 shadow-xs'
+                    ? 'bg-white text-rose-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -395,7 +400,7 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
               <button
                 type="submit"
                 disabled={isSigningIn}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-transform active:scale-[0.98] cursor-pointer"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 disabled:opacity-60 rounded-xl transition-transform active:scale-[0.98] cursor-pointer"
               >
                 <span>
                   {isSigningIn

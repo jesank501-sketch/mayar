@@ -1,11 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, Film, Pause, Play, Reply } from 'lucide-react';
+import { Pause, Play, Reply } from 'lucide-react';
 import { ChatMessage, Language } from '../types';
-import {
-  extractYouTubeEmbedUrl,
-  getMediaDownloadInfo,
-  isSafeMediaUrl,
-} from '../utils/media';
+import { isSafeMediaUrl } from '../utils/media';
+import { InlineChatVideo } from './VideoPlayerModal';
 
 interface MediaMessageContentProps {
   message: ChatMessage;
@@ -155,7 +152,6 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
   const mType = message.messageType || 'text';
   const url = message.mediaUrl || '';
   const safeUrl = isSafeMediaUrl(url);
-  const ytEmbed = mType === 'video' && safeUrl ? extractYouTubeEmbedUrl(url) : null;
   const hasReplyQuote = Boolean(message.replyToMessageId);
 
   return (
@@ -207,65 +203,13 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
       )}
 
       {mType === 'video' && safeUrl && (
-        <div className="overflow-hidden rounded-xl bg-slate-950/90 w-full max-w-[260px] sm:max-w-[320px]">
-          {ytEmbed ? (
-            <div className="w-full aspect-video">
-              <iframe
-                src={ytEmbed}
-                title="Shared video"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="w-full h-full border-0"
-              />
-            </div>
-          ) : (
-            <video
-              controls
-              playsInline
-              preload="metadata"
-              src={url}
-              className="w-full max-h-64 rounded-xl bg-slate-950"
-            />
-          )}
-          {!ytEmbed && (() => {
-            const dl = getMediaDownloadInfo(url, 'video');
-            return (
-              <div
-                className={`flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] ${
-                  isOwn
-                    ? 'bg-blue-700/80 text-blue-50'
-                    : 'bg-slate-900 text-slate-200 border-t border-slate-800'
-                }`}
-              >
-                <a
-                  href={dl.href}
-                  download={dl.filename}
-                  target={dl.isExternal ? '_blank' : undefined}
-                  rel={dl.isExternal ? 'noopener noreferrer' : undefined}
-                  data-no-swipe="true"
-                  className="inline-flex items-center gap-1.5 font-semibold hover:underline cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>{lang === 'bn' ? 'ভিডিও ডাউনলোড করুন' : 'Download Video'}</span>
-                </a>
-
-                {dl.isExternal && (
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-no-swipe="true"
-                    aria-label="Open source video URL"
-                    className="inline-flex items-center gap-1 opacity-85 hover:opacity-100 truncate max-w-[120px]"
-                  >
-                    <Film className="w-3 h-3 shrink-0" />
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                )}
-              </div>
-            );
-          })()}
-        </div>
+        <InlineChatVideo
+          url={url}
+          isOwn={isOwn}
+          lang={lang}
+          caption={message.text}
+          variant="bubble"
+        />
       )}
 
       {mType === 'audio' && safeUrl && <VoiceNotePlayer url={url} isOwn={isOwn} />}

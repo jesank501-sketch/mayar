@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   Link2,
   Mic,
+  PlayCircle,
   RefreshCw,
   Reply,
   Send,
@@ -32,6 +33,7 @@ import {
   uploadChatPhotoWithFallback,
   uploadChatVideoWithFallback,
 } from '../utils/media';
+import { VideoPlayerModal } from './VideoPlayerModal';
 
 export interface SponsoredGateProps {
   active: boolean;
@@ -128,6 +130,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [linkUrl, setLinkUrl] = useState('');
   const [linkType, setLinkType] = useState<'image' | 'video' | 'audio'>('video');
 
+  // Pre-send Watch & Send Video Player state
+  const [pendingVideoPreview, setPendingVideoPreview] = useState<{
+    file: File;
+    mimeType: string;
+    objectUrl: string;
+    subtitle: string;
+  } | null>(null);
+
   // Strict 20-second Sponsored Link Stay Tracker
   const [visitState, setVisitState] = useState<{
     active: boolean;
@@ -180,6 +190,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
+
+  useEffect(() => {
+    const activeUrl = pendingVideoPreview?.objectUrl;
+    return () => {
+      if (activeUrl) {
+        URL.revokeObjectURL(activeUrl);
+      }
+    };
+  }, [pendingVideoPreview?.objectUrl]);
 
   const isGateBlocking = Boolean(
     sponsoredGate?.active && sponsoredGate.linkUrl && isSafeHttpsLink(sponsoredGate.linkUrl),
@@ -529,24 +548,36 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         setDraft('');
       }
     } catch (err) {
-      if (isVideo && isBackendUnavailableError(err)) {
-        setErrorMsg(
-          lang === 'bn'
-            ? 'এই স্ট্যাটিক হোস্টিংয়ে ৬৪০ KB-এর বড় ভিডিও সরাসরি আপলোড হয় না। "লিংক" বাটন থেকে https:// ভিডিও বা YouTube লিংক শেয়ার করুন।'
-            : 'Large videos require the backend server. Share an https:// or YouTube URL via Media Link instead.',
-        );
-      } else {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : lang === 'bn'
-              ? 'ফাইল আপলোড ব্যর্থ হয়েছে।'
-              : 'Media upload failed.',
-        );
-      }
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : lang === 'bn'
+            ? 'ফাইল আপলোড ব্যর্থ হয়েছে।'
+            : 'Media upload failed.',
+      );
     } finally {
       setUploadingLabel(null);
     }
+  };
+
+  const openVideoInPlayerBeforeSend = (file: File, resolvedMime: string) => {
+    if (file.size > 200 * 1024 * 1024) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'ভিডিও ফাইল সর্বোচ্চ ২০০ মেগাবাইট হতে পারবে।'
+          : 'Video file must be under 200 MB.',
+      );
+      return;
+    }
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+    const objectUrl = URL.createObjectURL(file);
+    setErrorMsg(null);
+    setPendingVideoPreview({
+      file,
+      mimeType: resolvedMime || 'video/mp4',
+      objectUrl,
+      subtitle: `${file.name || 'Video'} · ${sizeMb} MB`,
+    });
   };
 
   const handlePicOrVideoSelected = async (
@@ -574,7 +605,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       return;
     }
 
-    await sendSelectedMediaFile(file, isVideo ? 'video' : 'image', mime);
+    if (isVideo) {
+      openVideoInPlayerBeforeSend(file, mime || 'video/mp4');
+      return;
+    }
+
+    await sendSelectedMediaFile(file, 'image', mime);
   };
 
   const handleFileManagerSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -603,9 +639,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     }
 
     if (detectedKind === 'video') {
-      await sendSelectedMediaFile(
+      openVideoInPlayerBeforeSend(
         file,
-        'video',
         inferredMime.startsWith('video/') ? inferredMime : 'video/mp4',
       );
       return;
@@ -1178,8 +1213,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 disabled={Boolean(uploadingLabel)}
                 title={
                   lang === 'bn'
-                    ? 'ফোনের ফাইল ম্যানেজার বা Downloads থেকে ডাউনলোড করা রিয়েল ভিডিও পাঠান'
-                    : 'Send downloaded video from Phone File Manager / Downloads'
+                    ? 'ফোনের ফাইল ম্যানেজার বা Downloads থেকে ডাউনলোড করা রিয়েল ভিডিও দেখুন ও পাঠান'
+                    : 'Pick downloaded video from Phone File Manager / Downloads'
                 }
                 aria-label={
                   lang === 'bn'
@@ -1190,6 +1225,26 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               >
                 <FolderOpen className="w-4 h-4 text-blue-600 shrink-0" />
                 <span>{lang === 'bn' ? 'ফাইল' : 'File'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileManagerInputRef.current?.click()}
+                disabled={Boolean(uploadingLabel)}
+                title={
+                  lang === 'bn'
+                    ? 'বিল্ট-ইন ভিডিও প্লেয়ার দিয়ে ফোনের ভিডিও দেখুন ও সরাসরি পাঠান'
+                    : 'Watch phone video in built-in Video Player and send'
+                }
+                aria-label={
+                  lang === 'bn'
+                    ? 'ভিডিও প্লেয়ার চালু করুন'
+                    : 'Open Video Player'
+                }
+                className="min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 active:scale-95 transition-colors cursor-pointer shrink-0"
+              >
+                <PlayCircle className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>{lang === 'bn' ? 'প্লেয়ার' : 'Player'}</span>
               </button>
 
               <button
@@ -1555,6 +1610,24 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           </div>
         </div>
       )}
+      <VideoPlayerModal
+        open={Boolean(pendingVideoPreview)}
+        onClose={() => setPendingVideoPreview(null)}
+        srcUrl={pendingVideoPreview?.objectUrl ?? ''}
+        title={lang === 'bn' ? 'ভিডিও প্লেয়ার ও প্রিভিউ' : 'Video Player & Preview'}
+        subtitle={pendingVideoPreview?.subtitle}
+        lang={lang}
+        caption={draft}
+        onCaptionChange={(val) => setDraft(val.slice(0, FIELD_LIMITS.MESSAGE_TEXT_MAX))}
+        sendLabel={lang === 'bn' ? 'ভিডিও পাঠান' : 'Send Video'}
+        onPickAnotherFile={() => fileManagerInputRef.current?.click()}
+        onConfirmSend={() => {
+          if (!pendingVideoPreview) return;
+          const staged = pendingVideoPreview;
+          setPendingVideoPreview(null);
+          void sendSelectedMediaFile(staged.file, 'video', staged.mimeType);
+        }}
+      />
     </>
   );
 };

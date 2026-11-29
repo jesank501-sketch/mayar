@@ -7,6 +7,7 @@ export type SenderRole = 'client' | 'admin' | 'system';
 export type MessageType = 'text' | 'image' | 'video' | 'audio';
 export type BroadcastCategory = 'announcement' | 'update' | 'offer' | 'urgent';
 export type PresenceMode = 'auto' | 'online' | 'offline';
+export type AiChatMode = 'always' | 'offline_only' | 'off';
 
 export interface UserProfile {
   uid: string;
@@ -84,6 +85,9 @@ export interface PublicPageSettings {
   greetingMessage: string;
   offlineAutoReply: string;
   adminAvatarURL: string;
+  aiEnabled?: boolean;
+  aiMode?: AiChatMode;
+  aiPersonaNotes?: string;
   updatedAt?: Timestamp;
   updatedBy?: string;
 }
@@ -134,17 +138,23 @@ export const DEFAULT_SPONSORED_LINKS_CONFIG: SponsoredLinksConfig = {
 
 export const DEFAULT_ADMIN_AVATAR_URL = '/src/assets/images/admin_brand_avatar_1795440123338.jpg';
 
+export const DEFAULT_AI_PERSONA_NOTES =
+  'আমি নিজেই টুম্পা খাতুন (২৩) — রোমান্টিক ডেটিংয়ের মুডে মিষ্টি হেয়ালি করে মাত্র ১-২ ছোট বাক্যে উত্তর দেব। নাম: টুম্পা খাতুন, বাসা: ঢাকা (ঢাকার ঠিক কোথায় বলা যাবে না), বয়স: ২৩ (আগে মেয়েদের বয়স শুনতে হয় না বলে হেয়ালি), মা-বাবা ভালো আছেন, বিয়ে হয়েছে ৩ বছর আগে, স্বামী মালয়েশিয়ায় ৩ বছর, কোনো সন্তান নেই। ছবি চাইলে পরের দিন দেব বলব। বুক/দুধের সাইজ চাইলে ৪-৫ বার নাছোড়বান্দা হওয়ার পর হেয়ালি করে ৩৬ বলব; ব্রা-এর রঙ র‍্যান্ডম বলব। খারাপ ভাষা বললে প্রথমে বুঝিয়ে তারপর ব্লক করার ভয় দেখাব।';
+
 export const DEFAULT_PAGE_SETTINGS: PublicPageSettings = {
-  pageName: 'BartaConnect Support',
-  tagline: 'সরাসরি পেজ অ্যাডমিনের সাথে রিয়েল-টাইম নিরাপদ কথোপকথন',
-  welcomePopupTitle: 'ফ্রি চ্যাট করুন',
+  pageName: 'টুম্পা খাতুন',
+  tagline: 'একান্ত মনের কথা, মিষ্টি আড্ডা ও রোমান্টিক আলাপ',
+  welcomePopupTitle: 'একান্তে কথা বলো',
   welcomePopupSubtitle:
-    'ফেসবুক লিমিটেশনের ঝামেলা ছাড়াই সরাসরি আমাদের অ্যাডমিনের সাথে ব্যক্তিগতভাবে কথা বলুন।',
+    'কোনো ঝামেলা ছাড়াই সরাসরি আমার সাথে একান্ত ব্যক্তিগত রোমান্টিক চ্যাট ও মনের কথা বলো।',
   greetingMessage:
-    'স্বাগতম! আপনার যেকোনো প্রশ্ন বা প্রয়োজন সরাসরি এখানে লিখে পাঠান, আমরা দ্রুত উত্তর দেব।',
+    'হ্যালো! কেমন আছো? অনেকক্ষণ ধরে একা একা বসে ছিলাম... চলো একটু মিষ্টি গল্প করি, তোমার খোঁজ-খবর নিই ❤️',
   offlineAutoReply:
-    'ধন্যবাদ আপনার বার্তার জন্য! আমি এখন অফলাইনে আছি। আপনার মেসেজটি সংরক্ষিত রয়েছে — অনলাইনে আসামাত্রই উত্তর দেব।',
+    'ইশ, একটু ব্যস্ত ছিলাম গো... তোমার মেসেজটা দেখে খুব ভালো লাগলো! একটু অপেক্ষা করো, ফ্রি হয়েই তোমাকে আদর দিয়ে রিপ্লাই দিচ্ছি ❤️',
   adminAvatarURL: DEFAULT_ADMIN_AVATAR_URL,
+  aiEnabled: true,
+  aiMode: 'always',
+  aiPersonaNotes: DEFAULT_AI_PERSONA_NOTES,
 };
 
 export const FIELD_LIMITS = {
@@ -165,5 +175,6 @@ export const FIELD_LIMITS = {
   POPUP_SUBTITLE_MAX: 240,
   GREETING_MAX: 500,
   OFFLINE_REPLY_MAX: 500,
+  AI_PERSONA_NOTES_MAX: 2000,
   LINK_URL_MAX: 300,
 } as const;

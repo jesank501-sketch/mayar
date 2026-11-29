@@ -23,8 +23,10 @@ import {
 } from '../firebase';
 import {
   AdminPresence,
+  AiChatMode,
   BroadcastCategory,
   ChatMessage,
+  DEFAULT_AI_PERSONA_NOTES,
   DEFAULT_PAGE_SETTINGS,
   DEFAULT_SPONSORED_LINKS_CONFIG,
   FIELD_LIMITS,
@@ -39,7 +41,11 @@ import {
 } from '../types';
 import { clampText } from '../utils/formatters';
 import { isSafeHttpsLink } from '../utils/linkRotation';
-import { isSafeAvatarUrl, isSafeMediaUrl } from '../utils/media';
+import {
+  deleteFsMediaAssetIfNeeded,
+  isSafeAvatarUrl,
+  isSafeMediaUrl,
+} from '../utils/media';
 import {
   extractPhoneFromSyntheticEmail,
   loadPendingPhoneDemoMeta,
@@ -522,6 +528,102 @@ export async function sendMessageAtomic(params: {
   }
 }
 
+export interface AiPersonaReplyResult {
+  replyText: string | null;
+  error?: string;
+  aborted?: boolean;
+}
+
+export async function requestAiPersonaReply(params: {
+  user: User;
+  threadId: string;
+  clientName: string;
+  messages: Array<{
+    role: 'client' | 'assistant';
+    text: string;
+    messageType?: MessageType;
+  }>;
+  customPersonaNotes?: string;
+  signal?: AbortSignal;
+}): Promise<AiPersonaReplyResult> {
+  const { user, threadId, clientName, messages, customPersonaNotes, signal } = params;
+  if (signal?.aborted) {
+    return { replyText: null, aborted: true };
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let callerAborted = false;
+
+  const onCallerAbort = () => {
+    callerAborted = true;
+    controller.abort();
+  };
+  signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 27_000);
+
+  try {
+    const idToken = await user.getIdToken();
+    const resp = await fetch('/api/ai/chat-reply', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        threadId,
+        clientName,
+        customPersonaNotes: customPersonaNotes ?? '',
+        messages: messages.slice(-14),
+      }),
+      signal: controller.signal,
+    });
+
+    const contentType = resp.headers.get('content-type') ?? '';
+    const isJson = contentType.includes('application/json');
+    const data = isJson
+      ? ((await resp.json().catch(() => null)) as {
+          replyText?: unknown;
+          error?: unknown;
+        } | null)
+      : null;
+
+    if (!resp.ok) {
+      const serverErr =
+        typeof data?.error === 'string' && data.error.trim()
+          ? data.error.trim()
+          : `AI server returned status ${resp.status}`;
+      return { replyText: null, error: serverErr };
+    }
+
+    const text = typeof data?.replyText === 'string' ? data.replyText.trim() : '';
+    if (!text) {
+      return { replyText: null, error: 'AI returned an empty reply.' };
+    }
+
+    return { replyText: clampText(text, FIELD_LIMITS.MESSAGE_TEXT_MAX) };
+  } catch (err) {
+    if (callerAborted || (signal?.aborted && err instanceof Error && err.name === 'AbortError')) {
+      return { replyText: null, aborted: true };
+    }
+    if (timedOut) {
+      return {
+        replyText: null,
+        error: 'AI reply timed out. Please try again.',
+      };
+    }
+    const msg = err instanceof Error && err.message ? err.message : 'Network error contacting AI.';
+    return { replyText: null, error: msg };
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
 export async function sendOfflineAutoReplyIfPossible(params: {
   user: User;
   settings: PublicPageSettings;
@@ -599,10 +701,23 @@ export async function deleteChatMessage(params: {
 }): Promise<void> {
   const { threadId, messageId, isLatestMessage, remainingLatest } = params;
   const msgPath = `threads/${threadId}/messages/${messageId}`;
+  const msgRef = doc(db, 'threads', threadId, 'messages', messageId);
+  let mediaUrlToClean = '';
   try {
-    await deleteDoc(doc(db, 'threads', threadId, 'messages', messageId));
+    const snap = await getDoc(msgRef);
+    if (snap.exists()) {
+      mediaUrlToClean = String((snap.data() as { mediaUrl?: string }).mediaUrl ?? '');
+    }
+  } catch {
+    // Proceed with delete
+  }
+  try {
+    await deleteDoc(msgRef);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, msgPath);
+  }
+  if (mediaUrlToClean.startsWith('/fs-media/')) {
+    void deleteFsMediaAssetIfNeeded(mediaUrlToClean);
   }
 
   if (!isLatestMessage) return;
@@ -623,12 +738,21 @@ export async function deleteChatMessage(params: {
 export async function deleteChatThread(threadId: string): Promise<void> {
   const messagesPath = `threads/${threadId}/messages`;
   let messageRefs: Array<ReturnType<typeof doc>> = [];
+  const fsMediaUrls: string[] = [];
   try {
     const snap = await getDocs(collection(db, 'threads', threadId, 'messages'));
-    messageRefs = snap.docs.map((d) => d.ref);
+    messageRefs = snap.docs.map((d) => {
+      const mUrl = (d.data() as { mediaUrl?: string }).mediaUrl;
+      if (typeof mUrl === 'string' && mUrl.startsWith('/fs-media/')) {
+        fsMediaUrls.push(mUrl);
+      }
+      return d.ref;
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, messagesPath);
   }
+
+  await Promise.all(fsMediaUrls.map((u) => deleteFsMediaAssetIfNeeded(u)));
 
   const chunkSize = 400;
   try {
@@ -675,16 +799,15 @@ export async function cleanupExpiredThreadMessages(threadId: string): Promise<nu
 
     const cutoffMs = Date.now() - MESSAGE_RETENTION_MS;
     const olderDocs = snap.docs.slice(KEEP_RECENT_MESSAGES);
-    const expiredRefs = olderDocs
-      .filter((d) => {
-        const createdAt = d.data().createdAt as Timestamp | undefined;
-        return Boolean(
-          createdAt &&
-            typeof createdAt.toMillis === 'function' &&
-            createdAt.toMillis() <= cutoffMs,
-        );
-      })
-      .map((d) => d.ref);
+    const expiredDocs = olderDocs.filter((d) => {
+      const createdAt = d.data().createdAt as Timestamp | undefined;
+      return Boolean(
+        createdAt &&
+          typeof createdAt.toMillis === 'function' &&
+          createdAt.toMillis() <= cutoffMs,
+      );
+    });
+    const expiredRefs = expiredDocs.map((d) => d.ref);
 
     if (expiredRefs.length === 0) {
       return 0;
@@ -697,6 +820,14 @@ export async function cleanupExpiredThreadMessages(threadId: string): Promise<nu
       chunk.forEach((ref) => batch.delete(ref));
       await batch.commit();
     }
+
+    expiredDocs.forEach((d) => {
+      const mUrl = (d.data() as { mediaUrl?: string }).mediaUrl;
+      if (typeof mUrl === 'string' && mUrl.startsWith('/fs-media/')) {
+        void deleteFsMediaAssetIfNeeded(mUrl);
+      }
+    });
+
     return expiredRefs.length;
   } catch {
     return 0;
@@ -773,6 +904,8 @@ export async function savePublicSettings(
 ): Promise<void> {
   const path = 'settings/public';
   const ref = doc(db, 'settings', 'public');
+  const resolvedMode: AiChatMode =
+    settings.aiMode === 'offline_only' || settings.aiMode === 'off' ? settings.aiMode : 'always';
   const payload = {
     pageName: clampText(settings.pageName, FIELD_LIMITS.PAGE_NAME_MAX, DEFAULT_PAGE_SETTINGS.pageName),
     tagline: clampText(settings.tagline, FIELD_LIMITS.TAGLINE_MAX, DEFAULT_PAGE_SETTINGS.tagline),
@@ -799,6 +932,12 @@ export async function savePublicSettings(
     adminAvatarURL: isSafeAvatarUrl(settings.adminAvatarURL)
       ? settings.adminAvatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL
       : DEFAULT_PAGE_SETTINGS.adminAvatarURL,
+    aiEnabled: settings.aiEnabled !== false,
+    aiMode: resolvedMode,
+    aiPersonaNotes: clampText(
+      settings.aiPersonaNotes ?? DEFAULT_AI_PERSONA_NOTES,
+      FIELD_LIMITS.AI_PERSONA_NOTES_MAX,
+    ),
     updatedAt: serverTimestamp(),
     updatedBy: admin.uid,
   };

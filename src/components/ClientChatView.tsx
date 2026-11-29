@@ -776,7 +776,11 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
             }
 
             if (aiResult.error) {
-              setAiErrorNotice(aiResult.error);
+              if (isAdminPreview) {
+                setAiErrorNotice(aiResult.error);
+              } else {
+                console.warn('Auto-reply unavailable:', aiResult.error);
+              }
             }
 
             if (params.fallbackOffline) {
@@ -798,7 +802,11 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 err instanceof Error && err.message
                   ? err.message
                   : 'Could not deliver AI reply.';
-              setAiErrorNotice(msg);
+              if (isAdminPreview) {
+                setAiErrorNotice(msg);
+              } else {
+                console.warn('Auto-reply delivery error:', msg);
+              }
             }
           } finally {
             if (aiRequestSeqRef.current === seq) {
@@ -1777,7 +1785,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
             </div>
           )}
 
-          {aiErrorNotice && (
+          {aiErrorNotice && isAdminPreview && (
             <div className="px-4 sm:px-6 py-2 bg-rose-50 border-t border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />

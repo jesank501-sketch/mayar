@@ -1,0 +1,109 @@
+import firebaseConfigRaw from '../../firebase-applet-config.json' with { type: 'json' };
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  checkAdminDocWithToken,
+  type ChatTurnInput,
+  type FirebaseAppletConfig,
+  generateTumpaChatReply,
+  isAllowedClientCaller,
+  normalizeChatTurns,
+  resolveGeminiErrorPayload,
+  SAFE_ID_REGEX,
+  verifyFirebaseIdToken,
+} from '../../shared/tumpaAi.ts';
+
+const firebaseConfig = firebaseConfigRaw as FirebaseAppletConfig;
+
+const JSON_HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function jsonResponse(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: JSON_HEADERS,
+  });
+}
+
+export default async (req: Request): Promise<Response> => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: JSON_HEADERS });
+  }
+  if (req.method !== 'POST') {
+    return jsonResponse(405, { error: 'Method not allowed' });
+  }
+
+  try {
+    const authHeader = req.headers.get('authorization') ?? '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const caller = await verifyFirebaseIdToken(token, firebaseConfig);
+    if (!isAllowedClientCaller(caller)) {
+      return jsonResponse(401, { error: 'Authentication required' });
+    }
+
+    const body = (await req.json().catch(() => null)) as {
+      threadId?: unknown;
+      clientName?: unknown;
+      customPersonaNotes?: unknown;
+      messages?: ChatTurnInput[];
+    } | null;
+
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    if (!SAFE_ID_REGEX.test(threadId)) {
+      return jsonResponse(400, { error: 'Invalid thread identifier' });
+    }
+
+    if (threadId !== caller.uid) {
+      const isBootstrappedAdmin =
+        caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+      const isAllowedAdmin =
+        isBootstrappedAdmin ||
+        (await checkAdminDocWithToken(caller.uid, token, firebaseConfig));
+      if (!isAllowedAdmin) {
+        return jsonResponse(401, { error: 'Not authorized for this conversation' });
+      }
+    }
+
+    const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
+    if (rawMessages.length === 0) {
+      return jsonResponse(400, { error: 'Conversation messages are required' });
+    }
+
+    const normalizedTurns = normalizeChatTurns(rawMessages);
+    if (
+      normalizedTurns.length === 0 ||
+      normalizedTurns[normalizedTurns.length - 1].role !== 'user'
+    ) {
+      return jsonResponse(400, { error: 'Latest message must come from client' });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? '';
+    if (!apiKey) {
+      return jsonResponse(500, {
+        error:
+          'Netlify-তে GEMINI_API_KEY সেট করা নেই। Site Settings > Environment variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।',
+      });
+    }
+
+    const replyText = await generateTumpaChatReply({
+      apiKey,
+      clientName: typeof body?.clientName === 'string' ? body.clientName : '',
+      customPersonaNotes:
+        typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
+      turns: normalizedTurns,
+    });
+
+    return jsonResponse(200, { replyText });
+  } catch (err) {
+    console.error('Netlify AI chat reply failed:', err);
+    const { status, error } = resolveGeminiErrorPayload(
+      err,
+      'Gemini Chat',
+      'Could not generate reply right now.',
+    );
+    return jsonResponse(status, { error });
+  }
+};

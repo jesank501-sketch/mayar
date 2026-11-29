@@ -172,6 +172,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const [aiServerStatus, setAiServerStatus] = useState<
+    'checking' | 'ready' | 'missing_key' | 'no_backend'
+  >('checking');
 
   // Sponsored Link Pool & Per-User Review State
   const [linkStatesMap, setLinkStatesMap] = useState<Record<string, UserLinkState>>({});
@@ -222,6 +225,41 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
+
+  useEffect(() => {
+    if (section !== 'settings') return;
+    let active = true;
+    setAiServerStatus('checking');
+    const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+    const apiBase = configuredBase ? configuredBase.replace(/\/+$/, '') : '';
+    void (async () => {
+      try {
+        const resp = await fetch(`${apiBase}/api/health`);
+        const contentType = (resp.headers.get('content-type') ?? '').toLowerCase();
+        if (!resp.ok || !contentType.includes('application/json')) {
+          if (active) setAiServerStatus('no_backend');
+          return;
+        }
+        const data = (await resp.json().catch(() => null)) as {
+          ok?: boolean;
+          aiConfigured?: boolean;
+        } | null;
+        if (!active) return;
+        if (!data?.ok) {
+          setAiServerStatus('no_backend');
+        } else if (data.aiConfigured === false) {
+          setAiServerStatus('missing_key');
+        } else {
+          setAiServerStatus('ready');
+        }
+      } catch {
+        if (active) setAiServerStatus('no_backend');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [section]);
 
   useEffect(() => {
     if (isNotificationSupported()) {
@@ -2911,6 +2949,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       : 'Clients never see any AI or bot indicators; replies appear completely human.'}
                   </p>
                 </div>
+
+                {aiServerStatus !== 'checking' && (
+                  <div
+                    className={`rounded-xl px-3 py-2 text-[11px] border ${
+                      aiServerStatus === 'ready'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-amber-50 border-amber-200 text-amber-900'
+                    }`}
+                  >
+                    {aiServerStatus === 'ready'
+                      ? lang === 'bn'
+                        ? 'এই ডোমেইনে AI অটো-রিপ্লাই সার্ভার সক্রিয় আছে।'
+                        : 'AI auto-reply backend is active on this domain.'
+                      : aiServerStatus === 'missing_key'
+                        ? lang === 'bn'
+                          ? 'এই ডোমেইনের সার্ভারে GEMINI_API_KEY সেট করা নেই। হোস্টিংয়ের Environment Variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।'
+                          : 'GEMINI_API_KEY is missing in your server or Netlify Environment Variables.'
+                        : lang === 'bn'
+                          ? 'এই ডোমেইনে শুধু স্ট্যাটিক ফাইল চলছে (AI ব্যাকএন্ড ফাংশন নেই)। Netlify-তে অটো-রিপ্লাই চালু করতে Git/CLI দিয়ে netlify.toml ও netlify/functions সহ ডিপ্লয় করে Environment Variables-এ GEMINI_API_KEY দিন।'
+                          : 'Static-only host detected without AI backend functions. Deploy with Netlify Functions (netlify.toml) + GEMINI_API_KEY env var.'}
+                  </div>
+                )}
               </div>
 
               {settingsSavedMsg && (

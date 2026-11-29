@@ -534,6 +534,27 @@ export interface AiPersonaReplyResult {
   aborted?: boolean;
 }
 
+function getAiApiBase(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+  return configured ? configured.replace(/\/+$/, '') : '';
+}
+
+function formatAiHttpFailureMessage(status: number, url: string): string {
+  if (url.includes('__cookie_check')) {
+    return 'সেশন যাচাইয়ের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পেজটি রিলোড করে আবার মেসেজ দিন।';
+  }
+  if (status === 401) {
+    return 'লগইন সেশন মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পেজটি রিলোড করে আবার চেষ্টা করুন।';
+  }
+  if (status === 404) {
+    return 'এই লিংকে AI ব্যাকএন্ড সার্ভার চালু নেই। অনুগ্রহ করে ডেভেলপমেন্ট অ্যাপ থেকে চ্যাট করুন বা অ্যাপটি রিস্টার্ট/রিপাবলিশ করুন।';
+  }
+  if (status === 429) {
+    return 'একসাথে অনেক অনুরোধ এসেছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।';
+  }
+  return 'AI সার্ভারে সাময়িক সমস্যা হয়েছে। অনুগ্রহ করে "আবার চেষ্টা করুন" বাটনে ট্যাপ করুন।';
+}
+
 export async function requestAiPersonaReply(params: {
   user: User;
   threadId: string;
@@ -564,45 +585,70 @@ export async function requestAiPersonaReply(params: {
   const timeoutId = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 27_000);
+  }, 35_000);
 
-  try {
-    const idToken = await user.getIdToken();
-    const resp = await fetch('/api/ai/chat-reply', {
+  const apiUrl = `${getAiApiBase()}/api/ai/chat-reply`;
+  const payload = JSON.stringify({
+    threadId,
+    clientName,
+    customPersonaNotes: customPersonaNotes ?? '',
+    messages: messages.slice(-14),
+  });
+
+  const postReply = async (forceRefreshToken: boolean): Promise<Response> => {
+    const idToken = await user.getIdToken(forceRefreshToken);
+    return await fetch(apiUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({
-        threadId,
-        clientName,
-        customPersonaNotes: customPersonaNotes ?? '',
-        messages: messages.slice(-14),
-      }),
+      body: payload,
       signal: controller.signal,
     });
+  };
 
-    const contentType = resp.headers.get('content-type') ?? '';
-    const isJson = contentType.includes('application/json');
-    const data = isJson
-      ? ((await resp.json().catch(() => null)) as {
-          replyText?: unknown;
-          error?: unknown;
-        } | null)
-      : null;
+  try {
+    let resp = await postReply(false);
+    if (resp.status === 401) {
+      resp = await postReply(true);
+    }
+
+    const rawBody = await resp.text().catch(() => '');
+    const trimmedBody = rawBody.trim();
+    const contentType = (resp.headers.get('content-type') ?? '').toLowerCase();
+    const looksLikeJson =
+      contentType.includes('application/json') ||
+      trimmedBody.startsWith('{') ||
+      trimmedBody.startsWith('[');
+
+    let data: { replyText?: unknown; error?: unknown } | null = null;
+    if (looksLikeJson && trimmedBody) {
+      try {
+        data = JSON.parse(trimmedBody) as { replyText?: unknown; error?: unknown };
+      } catch {
+        data = null;
+      }
+    }
 
     if (!resp.ok) {
       const serverErr =
         typeof data?.error === 'string' && data.error.trim()
           ? data.error.trim()
-          : `AI server returned status ${resp.status}`;
+          : formatAiHttpFailureMessage(resp.status, resp.url || apiUrl);
       return { replyText: null, error: serverErr };
+    }
+
+    if (!data) {
+      return {
+        replyText: null,
+        error: formatAiHttpFailureMessage(resp.status, resp.url || apiUrl),
+      };
     }
 
     const text = typeof data?.replyText === 'string' ? data.replyText.trim() : '';
     if (!text) {
-      return { replyText: null, error: 'AI returned an empty reply.' };
+      return { replyText: null, error: 'AI থেকে কোনো উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।' };
     }
 
     return { replyText: clampText(text, FIELD_LIMITS.MESSAGE_TEXT_MAX) };
@@ -613,10 +659,10 @@ export async function requestAiPersonaReply(params: {
     if (timedOut) {
       return {
         replyText: null,
-        error: 'AI reply timed out. Please try again.',
+        error: 'উত্তর আসতে একটু দেরি হচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
       };
     }
-    const msg = err instanceof Error && err.message ? err.message : 'Network error contacting AI.';
+    const msg = err instanceof Error && err.message ? err.message : 'নেটওয়ার্ক সমস্যা হয়েছে। আবার চেষ্টা করুন।';
     return { replyText: null, error: msg };
   } finally {
     globalThis.clearTimeout(timeoutId);

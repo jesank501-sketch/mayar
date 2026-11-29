@@ -229,9 +229,13 @@ async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedCaller | 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
+        signal: AbortSignal.timeout(8000),
       },
     );
-    if (!resp.ok) return null;
+    if (!resp.ok) {
+      console.warn('Firebase token verification rejected with status:', resp.status);
+      return null;
+    }
     const data = (await resp.json()) as {
       users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
     };
@@ -242,7 +246,8 @@ async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedCaller | 
       email: user.email ?? '',
       emailVerified: Boolean(user.emailVerified),
     };
-  } catch {
+  } catch (err) {
+    console.warn('Firebase token verification error:', err instanceof Error ? err.message : err);
     return null;
   }
 }
@@ -404,6 +409,8 @@ function isModelNotFoundOrUnsupportedError(err: unknown): boolean {
 
 function isTransientOrFallbackGeminiError(err: unknown): boolean {
   if (isModelNotFoundOrUnsupportedError(err)) return true;
+  const errName = (err as { name?: unknown })?.name;
+  if (errName === 'TimeoutError' || errName === 'AbortError') return true;
   const status = (err as { status?: unknown })?.status;
   if (
     status === 408 ||
@@ -416,6 +423,9 @@ function isTransientOrFallbackGeminiError(err: unknown): boolean {
     return true;
   }
   const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (status === 400 && msg.toLowerCase().includes('thinking')) {
+    return true;
+  }
   return (
     msg.includes('UNAVAILABLE') ||
     msg.includes('RESOURCE_EXHAUSTED') ||
@@ -423,7 +433,8 @@ function isTransientOrFallbackGeminiError(err: unknown): boolean {
     msg.includes('high demand') ||
     msg.includes('Timed out') ||
     msg.includes('aborted') ||
-    msg.includes('fetch failed')
+    msg.includes('fetch failed') ||
+    msg.includes('empty response')
   );
 }
 
@@ -638,15 +649,16 @@ function sendGeminiError(
   serviceName: string,
   defaultMsg: string,
 ): void {
+  // Never emit 403/502/503/504 from /api/* because reverse-proxy error_page rules intercept those into HTML.
   const msg = err instanceof Error ? err.message : String(err ?? '');
   if (msg === 'GEMINI_API_KEY_MISSING') {
-    res.status(503).json({
+    res.status(500).json({
       error: `${serviceName} API key is not configured on the server.`,
     });
     return;
   }
   if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
-    res.status(502).json({
+    res.status(500).json({
       error: `${serviceName} API key rejected. Please check your key in Settings > Secrets.`,
     });
     return;
@@ -658,7 +670,7 @@ function sendGeminiError(
     return;
   }
   if (isModelNotFoundOrUnsupportedError(err)) {
-    res.status(502).json({
+    res.status(500).json({
       error: `${serviceName} model is currently unavailable for this API key. Please try again later.`,
     });
     return;
@@ -670,12 +682,12 @@ function sendGeminiError(
     msg.includes('Timed out') ||
     msg.includes('aborted')
   ) {
-    res.status(503).json({
+    res.status(500).json({
       error: `${serviceName} is temporarily busy right now. Please try again in a moment.`,
     });
     return;
   }
-  res.status(502).json({ error: defaultMsg });
+  res.status(500).json({ error: defaultMsg });
 }
 
 function sendGeminiVoiceError(res: Response, err: unknown, defaultMsg: string): void {
@@ -762,7 +774,7 @@ async function startServer(): Promise<void> {
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
 
         if (!isOwner && !isAllowedAdmin) {
-          res.status(403).json({ error: 'Not authorized to upload to this thread' });
+          res.status(401).json({ error: 'Not authorized to upload to this thread' });
           return;
         }
 
@@ -861,7 +873,7 @@ async function startServer(): Promise<void> {
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isOwner && !isAllowedAdmin) {
-          res.status(403).json({ error: 'Not authorized to upload to this thread' });
+          res.status(401).json({ error: 'Not authorized to upload to this thread' });
           return;
         }
 
@@ -985,7 +997,7 @@ async function startServer(): Promise<void> {
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isAllowedAdmin) {
-          res.status(403).json({ error: 'Admin access required for female voice studio' });
+          res.status(401).json({ error: 'Admin access required for female voice studio' });
           return;
         }
 
@@ -1014,7 +1026,7 @@ async function startServer(): Promise<void> {
         }
 
         if (!process.env.GEMINI_API_KEY?.trim()) {
-          res.status(503).json({
+          res.status(500).json({
             error: 'Google voice service API key is not configured on the server.',
           });
           return;
@@ -1100,7 +1112,7 @@ async function startServer(): Promise<void> {
           const isAllowedAdmin =
             isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
           if (!isAllowedAdmin) {
-            res.status(403).json({ error: 'Not authorized for this conversation' });
+            res.status(401).json({ error: 'Not authorized for this conversation' });
             return;
           }
         }
@@ -1151,7 +1163,7 @@ async function startServer(): Promise<void> {
         }
 
         if (!process.env.GEMINI_API_KEY?.trim()) {
-          res.status(503).json({ error: 'AI service key is not configured on the server.' });
+          res.status(500).json({ error: 'AI service key is not configured on the server.' });
           return;
         }
 
@@ -1176,7 +1188,7 @@ async function startServer(): Promise<void> {
             apiVersion: 'v1beta',
             model: 'gemini-3.1-flash-lite',
             thinkingLevel: ThinkingLevel.MINIMAL,
-            timeoutMs: 9000,
+            timeoutMs: 11000,
           },
           {
             apiVersion: 'v1',
@@ -1186,9 +1198,15 @@ async function startServer(): Promise<void> {
           },
           {
             apiVersion: 'v1beta',
-            model: 'gemini-4-hydrogen',
+            model: 'gemini-3.1-flash-lite',
             thinkingLevel: ThinkingLevel.LOW,
             timeoutMs: 8000,
+          },
+          {
+            apiVersion: 'v1beta',
+            model: 'gemini-4-hydrogen',
+            thinkingLevel: ThinkingLevel.LOW,
+            timeoutMs: 7000,
           },
         ];
 
@@ -1200,7 +1218,7 @@ async function startServer(): Promise<void> {
           if (!ai) continue;
 
           if (idx > 0) {
-            await new Promise((resolve) => setTimeout(resolve, 250 * idx));
+            await new Promise((resolve) => setTimeout(resolve, 200));
           }
 
           try {
@@ -1221,6 +1239,11 @@ async function startServer(): Promise<void> {
               lastErr = null;
               break;
             }
+            const finishReason = response.candidates?.[0]?.finishReason;
+            console.warn(
+              `AI chat model ${candidate.model} (${candidate.apiVersion}, ${candidate.thinkingLevel ?? 'default'}) returned empty text (finishReason=${String(finishReason ?? 'unknown')})`,
+            );
+            lastErr = new Error('Gemini returned an empty response');
           } catch (err) {
             if (isTransientOrFallbackGeminiError(err) && idx < candidates.length - 1) {
               console.warn(
@@ -1268,7 +1291,7 @@ async function startServer(): Promise<void> {
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isAllowedAdmin) {
-          res.status(403).json({ error: 'Admin access required' });
+          res.status(401).json({ error: 'Admin access required' });
           return;
         }
 
@@ -1287,7 +1310,7 @@ async function startServer(): Promise<void> {
         }
 
         if (!process.env.GEMINI_API_KEY?.trim()) {
-          res.status(503).json({
+          res.status(500).json({
             error: 'Google voice service API key is not configured on the server.',
           });
           return;
@@ -1406,7 +1429,7 @@ async function startServer(): Promise<void> {
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isAllowedAdmin) {
-          res.status(403).json({ error: 'Admin access required to send notifications' });
+          res.status(401).json({ error: 'Admin access required to send notifications' });
           return;
         }
 

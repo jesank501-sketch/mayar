@@ -49,6 +49,7 @@ import {
   KEEP_RECENT_MESSAGES,
   MESSAGE_RETENTION_MS,
   removeBroadcast,
+  requestAiPersonaReply,
   savePublicSettings,
   saveSponsoredLinksConfig,
   sendMessageAtomic,
@@ -177,6 +178,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [aiServerStatus, setAiServerStatus] = useState<
     'checking' | 'ready' | 'missing_key' | 'no_backend'
   >('checking');
+  const [testingAiLive, setTestingAiLive] = useState(false);
+  const [aiLiveTestResult, setAiLiveTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   // Sponsored Link Pool & Per-User Review State
   const [linkStatesMap, setLinkStatesMap] = useState<Record<string, UserLinkState>>({});
@@ -272,6 +278,55 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       active = false;
     };
   }, [section]);
+
+  const handleTestLiveAiReply = async () => {
+    if (testingAiLive) return;
+    setTestingAiLive(true);
+    setAiLiveTestResult(null);
+    const startedAt = Date.now();
+    try {
+      const res = await requestAiPersonaReply({
+        user,
+        threadId: user.uid,
+        clientName: user.displayName || 'Test',
+        customPersonaNotes: settingsForm.aiPersonaNotes,
+        replyStage: 'active',
+        messages: [{ role: 'client', text: 'হ্যালো, কেমন আছো?', messageType: 'text' }],
+      });
+      const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+      if (res.replyText) {
+        setAiServerStatus('ready');
+        setAiLiveTestResult({
+          ok: true,
+          message:
+            lang === 'bn'
+              ? `সফল (${elapsedSec}s): "${res.replyText}"`
+              : `Working (${elapsedSec}s): "${res.replyText}"`,
+        });
+      } else {
+        setAiLiveTestResult({
+          ok: false,
+          message:
+            res.error ||
+            (lang === 'bn'
+              ? 'AI উত্তর পাওয়া যায়নি। GEMINI_API_KEY ও সার্ভার কনফিগারেশন দেখুন।'
+              : 'No AI reply returned. Check GEMINI_API_KEY and server setup.'),
+        });
+      }
+    } catch (err) {
+      setAiLiveTestResult({
+        ok: false,
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : lang === 'bn'
+              ? 'সার্ভারের সাথে সংযোগ করা যায়নি।'
+              : 'Could not reach AI server.',
+      });
+    } finally {
+      setTestingAiLive(false);
+    }
+  };
 
   useEffect(() => {
     if (isNotificationSupported()) {
@@ -3014,23 +3069,52 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                 {aiServerStatus !== 'checking' && (
                   <div
-                    className={`rounded-xl px-3 py-2 text-[11px] border ${
+                    className={`rounded-xl px-3 py-2.5 text-[11px] border space-y-2 ${
                       aiServerStatus === 'ready'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                         : 'bg-amber-50 border-amber-200 text-amber-900'
                     }`}
                   >
-                    {aiServerStatus === 'ready'
-                      ? lang === 'bn'
-                        ? 'এই ডোমেইনে AI অটো-রিপ্লাই সার্ভার সক্রিয় আছে।'
-                        : 'AI auto-reply backend is active on this domain.'
-                      : aiServerStatus === 'missing_key'
-                        ? lang === 'bn'
-                          ? 'এই ডোমেইনের সার্ভারে GEMINI_API_KEY সেট করা নেই। হোস্টিংয়ের Environment Variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।'
-                          : 'GEMINI_API_KEY is missing in your hosting Environment Variables.'
-                        : lang === 'bn'
-                          ? 'এই ডোমেইনে শুধু স্ট্যাটিক ফাইল আপলোড করা হয়েছে, তাই AI সার্ভার (/api/ai/chat-reply) নেই। অটো-রিপ্লাই চালু রাখতে AI Studio অ্যাপ থেকে চালান অথবা Cloudflare Pages (functions/ সহ), Vercel (api/ সহ) বা Netlify-তে পুরো প্রোজেক্ট ডিপ্লয় করে Environment Variables-এ GEMINI_API_KEY দিন।'
-                          : 'Static-only host detected without AI backend functions. Deploy full repo (with functions/ or api/) + GEMINI_API_KEY env var, or use the live app server URL.'}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex-1 min-w-[200px]">
+                        {aiServerStatus === 'ready'
+                          ? lang === 'bn'
+                            ? 'এই ডোমেইনে AI অটো-রিপ্লাই সার্ভার সক্রিয় আছে।'
+                            : 'AI auto-reply backend is active on this domain.'
+                          : aiServerStatus === 'missing_key'
+                            ? lang === 'bn'
+                              ? 'এই ডোমেইনের সার্ভারে GEMINI_API_KEY সেট করা নেই। হোস্টিংয়ের Environment Variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।'
+                              : 'GEMINI_API_KEY is missing in your hosting Environment Variables.'
+                            : lang === 'bn'
+                              ? 'এই ডোমেইনে AI সার্ভার (/api/ai/chat-reply) পাওয়া যায়নি। নতুন কোড GitHub-এ পুশ করে Cloudflare-এ deploy করুন এবং Variables-এ GEMINI_API_KEY দিন।'
+                              : 'AI backend not found on this domain. Push latest code to GitHub, deploy on Cloudflare, and set GEMINI_API_KEY.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleTestLiveAiReply()}
+                        disabled={testingAiLive}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        {testingAiLive
+                          ? lang === 'bn'
+                            ? 'টেস্ট হচ্ছে...'
+                            : 'Testing...'
+                          : lang === 'bn'
+                            ? 'লাইভ AI টেস্ট করুন'
+                            : 'Test Live AI'}
+                      </button>
+                    </div>
+                    {aiLiveTestResult && (
+                      <div
+                        className={`rounded-lg px-2.5 py-1.5 border ${
+                          aiLiveTestResult.ok
+                            ? 'bg-white border-emerald-200 text-emerald-800'
+                            : 'bg-rose-50 border-rose-200 text-rose-800'
+                        }`}
+                      >
+                        {aiLiveTestResult.message}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

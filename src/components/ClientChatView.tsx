@@ -888,8 +888,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     setReplyingTo(null);
     setActiveTab('all');
     const messageSentAt = Date.now();
-    const REPLY_TARGET_DELAY_MS = 10_000;
-    const TYPING_START_DELAY_MS = 2_500;
+    const REPLY_TARGET_DELAY_MS = 2_800;
+    const TYPING_START_DELAY_MS = 600;
 
     if (!isAdminPreview && linksConfig.enabled) {
       void recordClientMessageSentForLinkCycle(user.uid, userLinkState);
@@ -1046,7 +1046,11 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               }
             }
 
-            if (params.fallbackOffline || (aiResult.noBackend && canSendOfflineFallbackOnce)) {
+            if (
+              params.fallbackOffline ||
+              (!isAdminPreview && canSendOfflineFallbackOnce) ||
+              (aiResult.noBackend && canSendOfflineFallbackOnce)
+            ) {
               const remainingMs = Math.max(
                 0,
                 messageSentAt + REPLY_TARGET_DELAY_MS - Date.now(),

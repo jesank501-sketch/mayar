@@ -17,6 +17,7 @@ import {
   isAllowedClientCaller,
   isModelNotFoundOrUnsupportedError,
   normalizeChatTurns,
+  parseTumpaReplyStage,
   resolveGeminiErrorPayload,
   SAFE_ID_REGEX as SHARED_SAFE_ID_REGEX,
   verifyFirebaseIdToken as verifyFirebaseIdTokenShared,
@@ -921,6 +922,7 @@ async function startServer(): Promise<void> {
           threadId?: unknown;
           clientName?: unknown;
           customPersonaNotes?: unknown;
+          replyStage?: unknown;
           messages?: ChatTurnInput[];
         };
 
@@ -967,6 +969,7 @@ async function startServer(): Promise<void> {
           clientName: typeof body?.clientName === 'string' ? body.clientName : '',
           customPersonaNotes:
             typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
+          replyStage: parseTumpaReplyStage(body?.replyStage),
           turns: normalizedTurns,
         });
 

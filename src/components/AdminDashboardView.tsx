@@ -2967,8 +2967,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           ? 'এই ডোমেইনের সার্ভারে GEMINI_API_KEY সেট করা নেই। হোস্টিংয়ের Environment Variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।'
                           : 'GEMINI_API_KEY is missing in your server or Netlify Environment Variables.'
                         : lang === 'bn'
-                          ? 'এই ডোমেইনে শুধু স্ট্যাটিক ফাইল চলছে (AI ব্যাকএন্ড ফাংশন নেই)। Netlify-তে অটো-রিপ্লাই চালু করতে Git/CLI দিয়ে netlify.toml ও netlify/functions সহ ডিপ্লয় করে Environment Variables-এ GEMINI_API_KEY দিন।'
-                          : 'Static-only host detected without AI backend functions. Deploy with Netlify Functions (netlify.toml) + GEMINI_API_KEY env var.'}
+                          ? 'এই Netlify লিংকে শুধু স্ট্যাটিক ফাইল (dist) আপলোড করা হয়েছে, তাই AI সার্ভার নেই। AI অটো-রিপ্লাই চালু রাখতে AI Studio অ্যাপ লিংক থেকে চালান অথবা GitHub/Netlify-তে পুরো প্রোজেক্ট (netlify/functions সহ) ডিপ্লয় করে Environment Variables-এ GEMINI_API_KEY দিন।'
+                          : 'Static-only host detected without AI backend functions. Deploy full repo (with netlify/functions) + GEMINI_API_KEY env var, or use the live app server URL.'}
                   </div>
                 )}
               </div>

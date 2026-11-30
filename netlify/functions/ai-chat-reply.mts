@@ -1,4 +1,5 @@
-import firebaseConfigRaw from '../../firebase-applet-config.json' with { type: 'json' };
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   checkAdminDocWithToken,
@@ -7,12 +8,28 @@ import {
   generateTumpaChatReply,
   isAllowedClientCaller,
   normalizeChatTurns,
+  parseTumpaReplyStage,
   resolveGeminiErrorPayload,
   SAFE_ID_REGEX,
   verifyFirebaseIdToken,
 } from '../../shared/tumpaAi.ts';
 
-const firebaseConfig = firebaseConfigRaw as FirebaseAppletConfig;
+function loadFirebaseConfig(): FirebaseAppletConfig {
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(import.meta.dirname ?? process.cwd(), '../../firebase-applet-config.json'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        return JSON.parse(fs.readFileSync(candidate, 'utf-8')) as FirebaseAppletConfig;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  throw new Error('firebase-applet-config.json not found');
+}
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -37,6 +54,7 @@ export default async (req: Request): Promise<Response> => {
   }
 
   try {
+    const firebaseConfig = loadFirebaseConfig();
     const authHeader = req.headers.get('authorization') ?? '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const caller = await verifyFirebaseIdToken(token, firebaseConfig);
@@ -48,6 +66,7 @@ export default async (req: Request): Promise<Response> => {
       threadId?: unknown;
       clientName?: unknown;
       customPersonaNotes?: unknown;
+      replyStage?: unknown;
       messages?: ChatTurnInput[];
     } | null;
 
@@ -93,6 +112,7 @@ export default async (req: Request): Promise<Response> => {
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
+      replyStage: parseTumpaReplyStage(body?.replyStage),
       turns: normalizedTurns,
     });
 

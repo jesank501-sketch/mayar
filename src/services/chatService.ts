@@ -528,10 +528,18 @@ export async function sendMessageAtomic(params: {
   }
 }
 
+export type TumpaReplyStage =
+  | 'active'
+  | 'busy_notice'
+  | 'wrapup_1'
+  | 'wrapup_2'
+  | 'wrapup_3';
+
 export interface AiPersonaReplyResult {
   replyText: string | null;
   error?: string;
   aborted?: boolean;
+  noBackend?: boolean;
 }
 
 function getAiApiBase(): string {
@@ -565,9 +573,10 @@ export async function requestAiPersonaReply(params: {
     messageType?: MessageType;
   }>;
   customPersonaNotes?: string;
+  replyStage?: TumpaReplyStage;
   signal?: AbortSignal;
 }): Promise<AiPersonaReplyResult> {
-  const { user, threadId, clientName, messages, customPersonaNotes, signal } = params;
+  const { user, threadId, clientName, messages, customPersonaNotes, replyStage, signal } = params;
   if (signal?.aborted) {
     return { replyText: null, aborted: true };
   }
@@ -592,6 +601,7 @@ export async function requestAiPersonaReply(params: {
     threadId,
     clientName,
     customPersonaNotes: customPersonaNotes ?? '',
+    ...(replyStage ? { replyStage } : {}),
     messages: messages.slice(-14),
   });
 
@@ -636,13 +646,18 @@ export async function requestAiPersonaReply(params: {
         typeof data?.error === 'string' && data.error.trim()
           ? data.error.trim()
           : formatAiHttpFailureMessage(resp.status, resp.url || apiUrl);
-      return { replyText: null, error: serverErr };
+      return {
+        replyText: null,
+        error: serverErr,
+        noBackend: resp.status === 404 || (!data && !resp.url.includes('__cookie_check')),
+      };
     }
 
     if (!data) {
       return {
         replyText: null,
         error: formatAiHttpFailureMessage(resp.status, resp.url || apiUrl),
+        noBackend: !resp.url.includes('__cookie_check'),
       };
     }
 

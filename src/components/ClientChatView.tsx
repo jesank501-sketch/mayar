@@ -41,6 +41,7 @@ import {
   requestAiPersonaReply,
   sendMessageAtomic,
   sendOfflineAutoReplyIfPossible,
+  type TumpaReplyStage,
   updateUserProfilePhoto,
 } from '../services/chatService';
 import {
@@ -100,6 +101,126 @@ interface ClientChatViewProps {
 type TimelineItem =
   | { kind: 'message'; sortMs: number; data: ChatMessage }
   | { kind: 'broadcast'; sortMs: number; data: BroadcastMessage };
+
+const AI_ACTIVE_EXCHANGE_LIMIT = 10;
+const AI_COOLDOWN_MS = 20 * 60 * 1000;
+
+interface AiCadenceState {
+  phase: 'active' | 'wrapup' | 'cooldown';
+  activeReplies: number;
+  wrapUpReplies: number;
+  busyStartedAt: number;
+  cooldownUntil: number;
+}
+
+function createDefaultAiCadenceState(): AiCadenceState {
+  return {
+    phase: 'active',
+    activeReplies: 0,
+    wrapUpReplies: 0,
+    busyStartedAt: 0,
+    cooldownUntil: 0,
+  };
+}
+
+function resolveEffectiveAiCadence(state: AiCadenceState, now: number): AiCadenceState {
+  if (state.phase === 'cooldown' && state.cooldownUntil > 0 && now >= state.cooldownUntil) {
+    return createDefaultAiCadenceState();
+  }
+  if (
+    state.phase === 'wrapup' &&
+    state.busyStartedAt > 0 &&
+    now - state.busyStartedAt >= AI_COOLDOWN_MS
+  ) {
+    return createDefaultAiCadenceState();
+  }
+  return state;
+}
+
+function loadAiCadenceFromStorage(storageKey: string): AiCadenceState {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return createDefaultAiCadenceState();
+    const parsed = JSON.parse(raw) as Partial<AiCadenceState>;
+    const phase =
+      parsed.phase === 'wrapup' || parsed.phase === 'cooldown' ? parsed.phase : 'active';
+    const loaded: AiCadenceState = {
+      phase,
+      activeReplies: Number.isFinite(parsed.activeReplies) ? Math.max(0, Number(parsed.activeReplies)) : 0,
+      wrapUpReplies: Number.isFinite(parsed.wrapUpReplies) ? Math.max(0, Number(parsed.wrapUpReplies)) : 0,
+      busyStartedAt: Number.isFinite(parsed.busyStartedAt) ? Math.max(0, Number(parsed.busyStartedAt)) : 0,
+      cooldownUntil: Number.isFinite(parsed.cooldownUntil) ? Math.max(0, Number(parsed.cooldownUntil)) : 0,
+    };
+    return resolveEffectiveAiCadence(loaded, Date.now());
+  } catch {
+    return createDefaultAiCadenceState();
+  }
+}
+
+function saveAiCadenceToStorage(storageKey: string, state: AiCadenceState): void {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function decideNextReplyStage(
+  state: AiCadenceState,
+  now: number,
+): { allowed: boolean; stage: TumpaReplyStage } {
+  const effective = resolveEffectiveAiCadence(state, now);
+  if (effective.phase === 'cooldown') {
+    return { allowed: false, stage: 'active' };
+  }
+  if (effective.phase === 'wrapup') {
+    if (effective.wrapUpReplies === 0) return { allowed: true, stage: 'wrapup_1' };
+    if (effective.wrapUpReplies === 1) return { allowed: true, stage: 'wrapup_2' };
+    if (effective.wrapUpReplies === 2) return { allowed: true, stage: 'wrapup_3' };
+    return { allowed: false, stage: 'wrapup_3' };
+  }
+  if (effective.activeReplies >= AI_ACTIVE_EXCHANGE_LIMIT - 1) {
+    return { allowed: true, stage: 'busy_notice' };
+  }
+  return { allowed: true, stage: 'active' };
+}
+
+function advanceAiCadenceAfterReply(
+  state: AiCadenceState,
+  stage: TumpaReplyStage,
+  now: number,
+): AiCadenceState {
+  const effective = resolveEffectiveAiCadence(state, now);
+  if (stage === 'active') {
+    return {
+      ...effective,
+      phase: 'active',
+      activeReplies: effective.activeReplies + 1,
+    };
+  }
+  if (stage === 'busy_notice') {
+    return {
+      phase: 'wrapup',
+      activeReplies: AI_ACTIVE_EXCHANGE_LIMIT,
+      wrapUpReplies: 0,
+      busyStartedAt: now,
+      cooldownUntil: 0,
+    };
+  }
+  if (stage === 'wrapup_1') {
+    return { ...effective, phase: 'wrapup', wrapUpReplies: 1 };
+  }
+  if (stage === 'wrapup_2') {
+    return { ...effective, phase: 'wrapup', wrapUpReplies: 2 };
+  }
+  return {
+    phase: 'cooldown',
+    activeReplies: AI_ACTIVE_EXCHANGE_LIMIT,
+    wrapUpReplies: 3,
+    busyStartedAt: effective.busyStartedAt || now,
+    cooldownUntil: now + AI_COOLDOWN_MS,
+  };
+}
 
 function getCategoryLabel(category: BroadcastCategory, lang: Language): string {
   if (lang === 'bn') {
@@ -178,6 +299,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     history: Array<{ role: 'client' | 'assistant'; text: string; messageType: MessageType }>;
     shouldSendOfflineAutoReply: boolean;
     lastAdminId: string;
+    replyStage: TumpaReplyStage;
   } | null>(null);
   const lastMarkedClientReadMsRef = useRef<number>(0);
   const markingClientReadRef = useRef(false);
@@ -192,6 +314,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   const langRef = useRef(lang);
   const offlineAutoReplySentRef = useRef<string | null>(null);
   const offlineMarkerStorageKey = `bartaconnect_offline_reply_${user.uid}`;
+  const aiCadenceStorageKey = `bartaconnect_ai_cadence_${user.uid}`;
+  const aiCadenceRef = useRef<AiCadenceState>(createDefaultAiCadenceState());
 
   useEffect(() => {
     return () => {
@@ -217,6 +341,10 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   }, [offlineMarkerStorageKey]);
 
   useEffect(() => {
+    aiCadenceRef.current = loadAiCadenceFromStorage(aiCadenceStorageKey);
+  }, [aiCadenceStorageKey]);
+
+  useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
 
@@ -237,7 +365,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         break;
       }
     }
-    if (latestAdminMsgIdRef.current !== lastAdminId) {
+    const prevAdminId = latestAdminMsgIdRef.current;
+    if (prevAdminId !== lastAdminId) {
       latestAdminMsgIdRef.current = lastAdminId;
       if (lastAdminId !== 'initial') {
         aiRequestSeqRef.current += 1;
@@ -255,6 +384,12 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         }
         aiAbortRef.current?.abort();
         setIsAiTyping(false);
+
+        if (prevAdminId !== 'initial') {
+          const resetCadence = createDefaultAiCadenceState();
+          aiCadenceRef.current = resetCadence;
+          saveAiCadenceToStorage(aiCadenceStorageKey, resetCadence);
+        }
       }
     }
     if (
@@ -707,12 +842,12 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         savedMarker = null;
       }
     }
-    const shouldSendOfflineAutoReply =
-      !adminOnline &&
+    const canSendOfflineFallbackOnce =
       !isAdminPreview &&
       !alreadySentOfflineSinceAdmin &&
       savedMarker !== lastAdminId &&
       Boolean(settings.offlineAutoReply.trim());
+    const shouldSendOfflineAutoReply = !adminOnline && canSendOfflineFallbackOnce;
 
     await sendMessageAtomic({
       threadId: user.uid,
@@ -760,6 +895,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       }>;
       fallbackOffline: boolean;
       fallbackAdminId: string;
+      replyStage: TumpaReplyStage;
       debounceMs: number;
     }) => {
       if (aiDebounceTimerRef.current) {
@@ -781,6 +917,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         history: params.historySnapshot,
         shouldSendOfflineAutoReply: params.fallbackOffline,
         lastAdminId: params.fallbackAdminId,
+        replyStage: params.replyStage,
       };
 
       const controller = new AbortController();
@@ -803,6 +940,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               clientName: clientDisplayName,
               messages: params.historySnapshot,
               customPersonaNotes: settingsRef.current.aiPersonaNotes,
+              replyStage: params.replyStage,
               signal: controller.signal,
             });
 
@@ -841,6 +979,13 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 senderPhotoOverride: clientPhotoURL,
                 senderNameOverride: settingsRef.current.pageName,
               });
+              const updatedCadence = advanceAiCadenceAfterReply(
+                aiCadenceRef.current,
+                params.replyStage,
+                Date.now(),
+              );
+              aiCadenceRef.current = updatedCadence;
+              saveAiCadenceToStorage(aiCadenceStorageKey, updatedCadence);
               setAiErrorNotice(null);
               lastAiContextRef.current = null;
               return;
@@ -854,7 +999,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               }
             }
 
-            if (params.fallbackOffline) {
+            if (params.fallbackOffline || (aiResult.noBackend && canSendOfflineFallbackOnce)) {
               const remainingMs = Math.max(
                 0,
                 messageSentAt + REPLY_TARGET_DELAY_MS - Date.now(),
@@ -918,6 +1063,18 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       (aiMode === 'always' || !adminOnline);
 
     if (shouldUseAiReply) {
+      const nowMs = Date.now();
+      const effectiveCadence = resolveEffectiveAiCadence(aiCadenceRef.current, nowMs);
+      aiCadenceRef.current = effectiveCadence;
+      saveAiCadenceToStorage(aiCadenceStorageKey, effectiveCadence);
+
+      const cadenceDecision = decideNextReplyStage(effectiveCadence, nowMs);
+      if (!cadenceDecision.allowed) {
+        setIsAiTyping(false);
+        setAiErrorNotice(null);
+        return;
+      }
+
       const effectiveReply = payload.replyTo ?? replyingTo;
       const formatWithReply = (text: string, replyQuote?: string) =>
         replyQuote && replyQuote.trim()
@@ -945,6 +1102,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         historySnapshot,
         fallbackOffline: shouldSendOfflineAutoReply,
         fallbackAdminId: lastAdminId,
+        replyStage: cadenceDecision.stage,
         debounceMs: 600,
       });
       return;
@@ -1007,6 +1165,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
           clientName: clientDisplayName,
           messages: saved.history,
           customPersonaNotes: settingsRef.current.aiPersonaNotes,
+          replyStage: saved.replyStage,
           signal: controller.signal,
         });
         if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
@@ -1023,6 +1182,13 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
             senderPhotoOverride: clientPhotoURL,
             senderNameOverride: settingsRef.current.pageName,
           });
+          const updatedCadence = advanceAiCadenceAfterReply(
+            aiCadenceRef.current,
+            saved.replyStage,
+            Date.now(),
+          );
+          aiCadenceRef.current = updatedCadence;
+          saveAiCadenceToStorage(aiCadenceStorageKey, updatedCadence);
           setAiErrorNotice(null);
           lastAiContextRef.current = null;
         } else if (aiResult.error) {

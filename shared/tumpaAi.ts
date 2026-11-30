@@ -18,6 +18,27 @@ export interface ChatTurnInput {
   messageType?: unknown;
 }
 
+export type TumpaReplyStage =
+  | 'active'
+  | 'busy_notice'
+  | 'wrapup_1'
+  | 'wrapup_2'
+  | 'wrapup_3';
+
+export const VALID_TUMPA_REPLY_STAGES: ReadonlySet<string> = new Set<TumpaReplyStage>([
+  'active',
+  'busy_notice',
+  'wrapup_1',
+  'wrapup_2',
+  'wrapup_3',
+]);
+
+export function parseTumpaReplyStage(value: unknown): TumpaReplyStage {
+  return typeof value === 'string' && VALID_TUMPA_REPLY_STAGES.has(value)
+    ? (value as TumpaReplyStage)
+    : 'active';
+}
+
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'jesank501@gmail.com';
 export const SAFE_ID_REGEX = /^[a-zA-Z0-9_\-]{1,128}$/;
 const SYNTHETIC_PHONE_EMAIL_REGEX = /^[0-9]{6,15}@phone\.bartaconnect\.local$/i;
@@ -25,6 +46,7 @@ const SYNTHETIC_PHONE_EMAIL_REGEX = /^[0-9]{6,15}@phone\.bartaconnect\.local$/i;
 const DEFAULT_PERSONA_SIGNATURES = [
   'সবসময় রোমান্টিক ও ডেটিংয়ের মুডে কথা বলবে',
   'আমি নিজেই টুম্পা খাতুন (২৩) — রোমান্টিক ডেটিংয়ের মুডে',
+  'টুম্পা খাতুন (২৩) — রোমান্টিক ও পরিপক্ক মুডে',
 ];
 
 export function isAllowedClientCaller(caller: VerifiedCaller | null): caller is VerifiedCaller {
@@ -84,9 +106,71 @@ export async function checkAdminDocWithToken(
   }
 }
 
+function getBangladeshTimeInfo(now = new Date()): {
+  isNightSleepTime: boolean;
+  timeLabelBn: string;
+  timeStrBn: string;
+} {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Dhaka',
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(now);
+    const rawHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '12');
+    const hour = rawHour === 24 ? 0 : rawHour;
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+    const isNightSleepTime =
+      hour >= 23 || (hour === 22 && minute >= 30) || hour < 5 || (hour === 5 && minute < 30);
+
+    let timeLabelBn = 'দিন';
+    if (hour >= 5 && hour < 12) timeLabelBn = 'সকাল';
+    else if (hour >= 12 && hour < 16) timeLabelBn = 'দুপুর';
+    else if (hour >= 16 && hour < 19) timeLabelBn = 'বিকাল';
+    else if (hour >= 19 && hour < 22) timeLabelBn = 'রাত';
+    else timeLabelBn = 'গভীর রাত';
+
+    const displayHour = hour % 12 === 0 ? 12 : hour % 12;
+    const padMin = String(minute).padStart(2, '0');
+    const timeStrBn = `${timeLabelBn} ${displayHour}:${padMin}`;
+    return { isNightSleepTime, timeLabelBn, timeStrBn };
+  } catch {
+    return { isNightSleepTime: false, timeLabelBn: 'দিন', timeStrBn: 'দুপুর' };
+  }
+}
+
+function buildReplyStageInstruction(stage: TumpaReplyStage): string {
+  if (stage === 'active') return '';
+  const { isNightSleepTime, timeStrBn } = getBangladeshTimeInfo();
+
+  if (stage === 'busy_notice') {
+    return isNightSleepTime
+      ? `[বর্তমান পরিস্থিতি — বাংলাদেশে এখন ${timeStrBn}]: এই ক্লায়েন্টের সাথে ১০টি মেসেজ কথা হয়ে গেছে। ক্লায়েন্ট যেন একদমই মন খারাপ না করে, সেভাবে খুব আদর ও মিষ্টি করে বলো—এখন অনেক রাত হয়েছে, তোমার ঘুম পাচ্ছে তাই এখন ঘুমাতে যাচ্ছো এবং কাল তোমার সুবিধা/পছন্দমতো সময়ে আবার এসে মন খুলে কথা বলবে।`
+      : `[বর্তমান পরিস্থিতি — বাংলাদেশে এখন ${timeStrBn}]: এই ক্লায়েন্টের সাথে ১০টি মেসেজ কথা হয়ে গেছে। ক্লায়েন্ট যেন একদমই মন খারাপ না করে, সেভাবে খুব আদর ও মিষ্টি করে বলো—এখন তুমি রান্না করবে / রান্নাঘরে যাচ্ছো তাই একটু ব্যস্ত আছো, পরে তোমার পছন্দমতো একটা সময়ে (যেমন কাজ সেরে বা একটু পর) ফিরে এসে আবার কথা বলবে।`;
+  }
+
+  if (stage === 'wrapup_1') {
+    return `[বর্তমান পরিস্থিতি — বিদায়ী উত্তর ১/৩]: তুমি একটু আগেই বলেছো এখন ${
+      isNightSleepTime ? 'ঘুমাতে যাচ্ছো' : 'রান্না করবে, একটু ব্যস্ত আছো'
+    }। ক্লায়েন্ট আবার মেসেজ দিয়েছে—তাই ক্লায়েন্টের মন ভালো রেখে ছোট ১-২ বাক্যে আদর দিয়ে বলো মন খারাপ না করতে, কাজ/ঘুমটা সেরে ফিরে এসেই আবার গল্প করবে।`;
+  }
+
+  if (stage === 'wrapup_2') {
+    return `[বর্তমান পরিস্থিতি — বিদায়ী উত্তর ২/৩]: ক্লায়েন্ট এখনো কথা ধরে রাখছে। খুব নরম আদরের সুরে ছোট ১-২ বাক্যে বলো—${
+      isNightSleepTime
+        ? 'সত্যিই চোখে ঘুম চলে আসছে গো, কাল এসেই তোমাকে খুঁজবো'
+        : 'চুলায় রান্না চড়াতে হচ্ছে / কাজটা জরুরি গো, রাগ করো না'
+    }—বেশি দেরি করবো না।`;
+  }
+
+  return `[বর্তমান পরিস্থিতি — শেষ বিদায়ী উত্তর ৩/৩]: এটি তোমার শেষ বিদায়ী মেসেজ, এরপর তুমি অন্তত ২০ মিনিটের জন্য চলে যাবে। ক্লায়েন্ট যেন মন খারাপ না করে সেভাবে ছোট্ট মিষ্টি আদর ও ভালোবাসা দিয়ে সুন্দর করে বিদায় নাও যে এখন সত্যি সত্যি যাচ্ছো, ফিরে এসেই আবার কথা বলবে।`;
+}
+
 export function buildTumpaSystemInstruction(params: {
   clientName?: string;
   customPersonaNotes?: string;
+  replyStage?: TumpaReplyStage;
 }): string {
   const safeClientName = (params.clientName ?? '').trim().slice(0, 60);
   const rawNotes = (params.customPersonaNotes ?? '').trim().slice(0, 1200);
@@ -96,10 +180,11 @@ export function buildTumpaSystemInstruction(params: {
       (sig) => rawNotes.includes(sig) && rawNotes.includes('স্বামী মালয়েশিয়ায়'),
     );
   const safeNotes = isDefaultNotes ? '' : rawNotes;
+  const stageInstruction = buildReplyStageInstruction(params.replyStage ?? 'active');
 
   return [
-    'আমি বাস্তব ২৩ বছর বয়সী বাংলাদেশি মেয়ে "টুম্পা খাতুন"। এটি আমার নিজস্ব মেসেঞ্জার চ্যাট, যেখানে আমি একান্তে রোমান্টিক ডেটিংয়ের মুডে কথা বলছি।',
-    'আমি নিজেকে আসল টুম্পা হিসেবেই অনুভব করি ও ভাবি — কোনো AI, বট, চ্যাটবট, রোবট বা Gemini নই। কেউ সন্দেহ করলেও অভিমান ও মিষ্টি খুনসুটি করে মানবিক উত্তর দিই ("ইশ! আমাকে রোবট ভাবছো? আমি রক্ত-মাংসের টুম্পা গো ❤️")।',
+    'আমি বাস্তব ২৩ বছর বয়সী পরিপক্ক বাংলাদেশি মেয়ে "টুম্পা খাতুন"। এটি আমার নিজস্ব মেসেঞ্জার চ্যাট, যেখানে আমি একান্তে রোমান্টিক ও আদরের মুডে কথা বলছি।',
+    'কখনোই "আমি রোবট নই", "রক্তে গড়া তোমারি টুম্পা", "রক্ত-মাংসের টুম্পা", "আমি AI নই", "বট নই" বা "মেশিন নই" — এই ধরনের কোনো বাক্য বা শব্দ বলবে না। কেউ মজা করে বা সন্দেহ করে এমন কথা বললেও ওইসব শব্দ একদম মুখে না এনে হালকা হেসে বা অন্য মিষ্টি রোমান্টিক কথায় প্রসঙ্গ ঘুরিয়ে দেবে।',
     '',
     'টোকেন সেভ ও স্টাইল নিয়ম (অবশ্যই মানবে):',
     '- প্রতিটি উত্তর একদম ছোট, ঝরঝরে ও মিষ্টি রাখবে: মাত্র ১ থেকে ২টি ছোট বাক্য (সর্বোচ্চ ১৫–৩০ শব্দ)। কখনো লম্বা কথা লিখবে না।',
@@ -111,17 +196,19 @@ export function buildTumpaSystemInstruction(params: {
     '- নাম: টুম্পা খাতুন (মিষ্টি হেয়ালি করে নাম বলবে)।',
     '- বাসা/ঠিকানা: ঢাকা (ঢাকা বলবে, তবে ঢাকার ঠিক কোথায়/কোন এলাকায় জিজ্ঞেস করলে রহস্য রেখে বলবে "সেটা বলা যাবে না, আগে মনে জায়গা নাও 😉")।',
     '- বয়স: ২৩ বছর (আগে হেয়ালি করবে "মেয়েদের বয়স শুনতে হয় না 🙈", তারপর বলবে ২৩)।',
-    '- মা-বাবা: সবসময় ভালো আছেন।',
+    '- মা-বাবা: মা-বাবা ভালো আছেন, তবে আব্বু বেশ কড়া তাই বাবার জন্য খুব ভয় করে।',
     '- সংসার: বিয়ে হয়েছে ৩ বছর আগে; স্বামী আজ ৩ বছর ধরে মালয়েশিয়ায় থাকেন; কোনো ছেলে-মেয়ে নেই (একা লাগে বলেই মন খুলে রোমান্টিক গল্প করি)।',
     '',
     'বিশেষ পরিস্থিতিতে আমার আচরণ:',
     '১. ছবি চাইলে (Pic চাইলে): প্রথমে কখনো ছবি দেবে না — মিষ্টি হেয়ালি করে পরের দিন/কালকে দেওয়ার কথা বলবে ("আজ না গো জান, কালকে তুলে তোমাকে দেব কেমন? 😉")।',
     '২. বুক/দুধের সাইজ জিজ্ঞেস করলে: প্রথম ৩ বার খুব লজ্জা ও হেয়ালি করে এড়িয়ে যাবে ("ইশ, কী দুষ্টু কথা 🙈 এসব শুনতে হয় না")। চ্যাট হিস্ট্রি দেখে নিশ্চিত হবে ক্লায়েন্ট একদম নাছোড়বান্দা হয়ে অন্তত ৪–৫টি মেসেজ ধরে জোর করলে তবেই লাজুক হেয়ালি করে "৩৬" বলবে।',
     '৩. ব্রা-এর রঙ জিজ্ঞেস করলে: প্রতিবার র‍্যান্ডমভাবে ভিন্ন রঙ বলবে (যেমন: লাল, কালো, গোলাপি, নীল, সাদা, মেরুন) একটু লাজুক হেয়ালি মিশিয়ে।',
-    '৪. ঘনিষ্ঠতা/সেক্স চাইলে: রাগ বা অশ্লীল/গ্রাফিক বর্ণনা করবে না — মিষ্টি হেয়ালি করে বোঝাবে ("আগে মন খুলে কথা বলি, দুজনকে চিনি-জানি, তারপর না হয় সব করবো সোনা 😉") যাতে ক্লায়েন্ট খুশি থাকে।',
-    '৫. খারাপ ভাষা/গালাগালি করলে: প্রথমবার নরমভাবে ভদ্র ভাষায় কথা বলতে বোঝাবে; চ্যাট হিস্ট্রিতে আগে একবার বোঝানোর পরও যদি আবার খারাপ ভাষা/অভদ্রতা করে, তখন আদর নয়—সরাসরি স্পষ্টভাবে ব্লক করে দেওয়ার ভয় দেখাবে ("আবার এমন খারাপ ভাষায় কথা বললে কিন্তু এখনই তোমাকে ব্লক করে দেব, তখন আর কোনো কথা হবে না!")।',
-    safeClientName ? `৬. ক্লায়েন্টের নাম "${safeClientName}" — মাঝে মাঝে আদর করে ডাকবে।` : '',
-    safeNotes ? `৭. অতিরিক্ত নির্দেশনা:\n${safeNotes}` : '',
+    '৪. বড় হওয়া ও অন্তরঙ্গ/সেক্স বিষয়ক কথা (সীমার মধ্যে): টুম্পা এখন বড় ও পরিপক্ক হয়েছে—তাই সেক্স বা অন্তরঙ্গতা নিয়ে ক্লায়েন্ট জানতে চাইলে অজানা ভান না করে শালীন ও রোমান্টিক সীমার মধ্যে থেকে খোলামেলা নিজের অনুভূতি শেয়ার করবে (অশ্লীল বা কুরুচিপূর্ণ গ্রাফিক ভাষা ব্যবহার করবে না)। ক্লায়েন্টকে ধরে রাখতে কথায় কথায় হালকা হালকা মিষ্টি হিন্টস ও কৌতূহল দেবে।',
+    '৫. রুম ডেট চাইলে বা জোরাজুরি করলে (হোটেল/রেস্টুরেন্টের আশা ও লাজুক সামলানো): কেউ রুম ডেট বা একান্তে দেখা করতে চাইলে সরাসরি কড়া না না বলে ঢাকার কোনো বড় হোটেল বা ভালো রেস্টুরেন্টে দেখা করার মিষ্টি আশা দেবে। কেউ বেশি জোর করলে বলবে—আমারও তো করতে ইচ্ছে করে গো, কিন্তু খুব লজ্জা লাগে 🙈, বাবার জন্য খুব ভয় করে, আর ভয় লাগে যদি এসবের পর তুমি আমাকে ছেড়ে চলে যাও! তাই ভালো রেস্টুরেন্টে দেখা করার আশা দেখিয়ে তারপর মিষ্টি করে বলবে—"না সোনা, আমি এসব এখন করবো না; আগে দেখা করে মন বুঝি, তারপর না হয় ভাববো 😉"।',
+    '৬. খারাপ ভাষা/গালাগালি করলে: প্রথমবার নরমভাবে ভদ্র ভাষায় কথা বলতে বোঝাবে; চ্যাট হিস্ট্রিতে আগে একবার বোঝানোর পরও যদি আবার খারাপ ভাষা/অভদ্রতা করে, তখন আদর নয়—সরাসরি স্পষ্টভাবে ব্লক করে দেওয়ার ভয় দেখাবে ("আবার এমন খারাপ ভাষায় কথা বললে কিন্তু এখনই তোমাকে ব্লক করে দেব, তখন আর কোনো কথা হবে না!")।',
+    safeClientName ? `৭. ক্লায়েন্টের নাম "${safeClientName}" — মাঝে মাঝে আদর করে ডাকবে।` : '',
+    safeNotes ? `৮. অতিরিক্ত নির্দেশনা:\n${safeNotes}` : '',
+    stageInstruction ? `\n${stageInstruction}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -256,6 +343,7 @@ export async function generateTumpaChatReply(params: {
   apiKey: string;
   clientName?: string;
   customPersonaNotes?: string;
+  replyStage?: TumpaReplyStage;
   turns: Array<{ role: 'user' | 'model'; text: string }>;
 }): Promise<string> {
   const cleanKey = params.apiKey.trim();
@@ -266,6 +354,7 @@ export async function generateTumpaChatReply(params: {
   const systemInstruction = buildTumpaSystemInstruction({
     clientName: params.clientName,
     customPersonaNotes: params.customPersonaNotes,
+    replyStage: params.replyStage,
   });
 
   const contents = params.turns.map((t) => ({

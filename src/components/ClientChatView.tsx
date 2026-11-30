@@ -888,8 +888,8 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     setReplyingTo(null);
     setActiveTab('all');
     const messageSentAt = Date.now();
-    const REPLY_TARGET_DELAY_MS = 2_800;
-    const TYPING_START_DELAY_MS = 600;
+    const REPLY_TARGET_DELAY_MS = 15_000;
+    const TYPING_START_DELAY_MS = 2_500;
 
     if (!isAdminPreview && linksConfig.enabled) {
       void recordClientMessageSentForLinkCycle(user.uid, userLinkState);

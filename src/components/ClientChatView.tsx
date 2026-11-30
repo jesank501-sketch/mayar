@@ -286,6 +286,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [isAiTyping, setIsAiTyping] = useState(false);
   const [aiErrorNotice, setAiErrorNotice] = useState<string | null>(null);
+  const [previewCooldownUntil, setPreviewCooldownUntil] = useState<number>(0);
 
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -341,7 +342,13 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   }, [offlineMarkerStorageKey]);
 
   useEffect(() => {
-    aiCadenceRef.current = loadAiCadenceFromStorage(aiCadenceStorageKey);
+    const loaded = loadAiCadenceFromStorage(aiCadenceStorageKey);
+    aiCadenceRef.current = loaded;
+    if (loaded.phase === 'cooldown' && loaded.cooldownUntil > Date.now()) {
+      setPreviewCooldownUntil(loaded.cooldownUntil);
+    } else {
+      setPreviewCooldownUntil(0);
+    }
   }, [aiCadenceStorageKey]);
 
   useEffect(() => {
@@ -359,13 +366,24 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   // Clear single-shot offline auto-reply marker and cancel pending auto-reply if Admin replies manually
   useEffect(() => {
     let lastAdminId = 'initial';
+    let lastAdminMsgMs = 0;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].senderRole === 'admin') {
         lastAdminId = messages[i].id;
+        lastAdminMsgMs = messages[i].createdAt ? messages[i].createdAt.toMillis() : 0;
         break;
       }
     }
     const prevAdminId = latestAdminMsgIdRef.current;
+    const hasBusyOrCooldown =
+      aiCadenceRef.current.phase !== 'active' &&
+      (aiCadenceRef.current.busyStartedAt > 0 || aiCadenceRef.current.cooldownUntil > 0);
+    const adminRepliedAfterBusy =
+      lastAdminId !== 'initial' &&
+      lastAdminMsgMs > 0 &&
+      hasBusyOrCooldown &&
+      lastAdminMsgMs >= aiCadenceRef.current.busyStartedAt;
+
     if (prevAdminId !== lastAdminId) {
       latestAdminMsgIdRef.current = lastAdminId;
       if (lastAdminId !== 'initial') {
@@ -385,12 +403,18 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         aiAbortRef.current?.abort();
         setIsAiTyping(false);
 
-        if (prevAdminId !== 'initial') {
+        if (prevAdminId !== 'initial' || adminRepliedAfterBusy) {
           const resetCadence = createDefaultAiCadenceState();
           aiCadenceRef.current = resetCadence;
           saveAiCadenceToStorage(aiCadenceStorageKey, resetCadence);
+          setPreviewCooldownUntil(0);
         }
       }
+    } else if (adminRepliedAfterBusy) {
+      const resetCadence = createDefaultAiCadenceState();
+      aiCadenceRef.current = resetCadence;
+      saveAiCadenceToStorage(aiCadenceStorageKey, resetCadence);
+      setPreviewCooldownUntil(0);
     }
     if (
       offlineAutoReplySentRef.current &&
@@ -403,7 +427,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         // Ignore
       }
     }
-  }, [messages, offlineMarkerStorageKey]);
+  }, [messages, offlineMarkerStorageKey, aiCadenceStorageKey]);
 
   useEffect(() => {
     if (adminOnline && offlineAutoReplySentRef.current) {
@@ -934,7 +958,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
 
         void (async () => {
           try {
-            const aiResult = await requestAiPersonaReply({
+            let aiResult = await requestAiPersonaReply({
               user,
               threadId: user.uid,
               clientName: clientDisplayName,
@@ -946,6 +970,26 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
 
             if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
               return;
+            }
+
+            // Automatic single transient retry if backend exists but returned a temporary failure
+            if (!aiResult.replyText && !aiResult.noBackend) {
+              const canRetry = await waitAbortAware(1200, controller.signal);
+              if (!canRetry || controller.signal.aborted || aiRequestSeqRef.current !== seq) {
+                return;
+              }
+              aiResult = await requestAiPersonaReply({
+                user,
+                threadId: user.uid,
+                clientName: clientDisplayName,
+                messages: params.historySnapshot,
+                customPersonaNotes: settingsRef.current.aiPersonaNotes,
+                replyStage: params.replyStage,
+                signal: controller.signal,
+              });
+              if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
+                return;
+              }
             }
 
             if (aiResult.replyText) {
@@ -986,6 +1030,9 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               );
               aiCadenceRef.current = updatedCadence;
               saveAiCadenceToStorage(aiCadenceStorageKey, updatedCadence);
+              setPreviewCooldownUntil(
+                updatedCadence.phase === 'cooldown' ? updatedCadence.cooldownUntil : 0,
+              );
               setAiErrorNotice(null);
               lastAiContextRef.current = null;
               return;
@@ -1069,12 +1116,6 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       saveAiCadenceToStorage(aiCadenceStorageKey, effectiveCadence);
 
       const cadenceDecision = decideNextReplyStage(effectiveCadence, nowMs);
-      if (!cadenceDecision.allowed) {
-        setIsAiTyping(false);
-        setAiErrorNotice(null);
-        return;
-      }
-
       const effectiveReply = payload.replyTo ?? replyingTo;
       const formatWithReply = (text: string, replyQuote?: string) =>
         replyQuote && replyQuote.trim()
@@ -1097,6 +1138,22 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
           messageType: payload.messageType,
         },
       ];
+
+      if (!cadenceDecision.allowed) {
+        setIsAiTyping(false);
+        setAiErrorNotice(null);
+        if (isAdminPreview) {
+          setPreviewCooldownUntil(effectiveCadence.cooldownUntil || nowMs + AI_COOLDOWN_MS);
+          lastAiContextRef.current = {
+            history: historySnapshot,
+            shouldSendOfflineAutoReply: shouldSendOfflineAutoReply,
+            lastAdminId,
+            replyStage: 'active',
+          };
+        }
+        return;
+      }
+      setPreviewCooldownUntil(0);
 
       runAiPersonaReply({
         historySnapshot,
@@ -1206,6 +1263,17 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         }
       }
     })();
+  };
+
+  const handleResetPreviewCooldown = () => {
+    const resetCadence = createDefaultAiCadenceState();
+    aiCadenceRef.current = resetCadence;
+    saveAiCadenceToStorage(aiCadenceStorageKey, resetCadence);
+    setPreviewCooldownUntil(0);
+    if (lastAiContextRef.current && lastAiContextRef.current.history.length > 0) {
+      lastAiContextRef.current.replyStage = 'active';
+      handleRetryAiReply();
+    }
   };
 
   const activeRotatingLink = useMemo(
@@ -2050,11 +2118,34 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
             </div>
           )}
 
-          {aiErrorNotice && isAdminPreview && (
-            <div className="px-4 sm:px-6 py-2 bg-rose-50 border-t border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800 shrink-0">
+          {isAdminPreview && previewCooldownUntil > Date.now() && !aiErrorNotice && (
+            <div className="px-4 sm:px-6 py-2 bg-amber-50 border-t border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                <span className="truncate">{aiErrorNotice}</span>
+                <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>
+                  {lang === 'bn'
+                    ? '১৩টি উত্তরের পর টুম্পা এখন ২০ মিনিটের বিরতিতে আছে (প্রিভিউ)।'
+                    : 'Tumpa is on her 20-minute break after 13 replies (Preview).'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetPreviewCooldown}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 font-medium cursor-pointer transition-colors shrink-0"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>
+                  {lang === 'bn' ? 'বিরতি রিসেট ও চালু করুন' : 'Reset Break & Resume'}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {aiErrorNotice && isAdminPreview && (
+            <div className="px-4 sm:px-6 py-2 bg-rose-50 border-t border-rose-200 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800 shrink-0">
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                <span className="leading-relaxed break-words">{aiErrorNotice}</span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {lastAiContextRef.current && (

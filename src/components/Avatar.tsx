@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { getInitials } from '../utils/formatters';
 
 interface AvatarProps {
@@ -23,7 +23,13 @@ export const Avatar: React.FC<AvatarProps> = ({
   className = '',
 }) => {
   const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
   const showImage = Boolean(src && !imgError);
+  const isExternal = Boolean(src && src.startsWith('http'));
 
   return (
     <div
@@ -33,7 +39,8 @@ export const Avatar: React.FC<AvatarProps> = ({
         <img
           src={src}
           alt={name}
-          referrerPolicy="no-referrer"
+          decoding="async"
+          referrerPolicy={isExternal ? 'no-referrer' : undefined}
           onError={() => setImgError(true)}
           className="w-full h-full object-cover"
         />

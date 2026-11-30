@@ -1,9 +1,85 @@
-import React, { useState } from 'react';
-import { Download, Film, Image as ImageIcon, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, Film, Image as ImageIcon, ImageOff, RefreshCw, Trash2, X } from 'lucide-react';
 import { ChatMessage, Language } from '../types';
 import { formatRelativeTime } from '../utils/formatters';
 import { getMediaDownloadInfo, isSafeMediaUrl } from '../utils/media';
 import { InlineChatVideo } from './VideoPlayerModal';
+
+const GalleryPhotoThumb: React.FC<{ url: string; alt: string; lang: Language }> = ({
+  url,
+  alt,
+  lang,
+}) => {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const isExternal = url.startsWith('https://');
+  const displayUrl =
+    retry > 0 && !url.startsWith('data:')
+      ? `${url}${url.includes('?') ? '&' : '?'}retry=${retry}`
+      : url;
+
+  useEffect(() => {
+    setLoaded(false);
+    setError(false);
+    setRetry(0);
+  }, [url]);
+
+  if (error) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-300 p-4 text-xs">
+        <ImageOff className="w-6 h-6 text-slate-400" />
+        <span>{lang === 'bn' ? 'ছবি লোড হয়নি' : 'Could not load photo'}</span>
+        <button
+          type="button"
+          onClick={() => {
+            setError(false);
+            setLoaded(false);
+            setRetry((prev) => prev + 1);
+          }}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+        >
+          <RefreshCw className="w-3 h-3" />
+          <span>{lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="relative w-full h-full block"
+    >
+      {!loaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-slate-800 animate-pulse"
+        />
+      )}
+      <img
+        src={displayUrl}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy={isExternal ? 'no-referrer' : undefined}
+        onLoad={() => {
+          setLoaded(true);
+          setError(false);
+        }}
+        onError={() => {
+          setLoaded(false);
+          setError(true);
+        }}
+        className={`w-full h-full object-cover transition-opacity duration-200 ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+    </a>
+  );
+};
 
 interface MediaGalleryPanelProps {
   messages: ChatMessage[];
@@ -83,19 +159,11 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
                   >
                     <div className="bg-slate-950/95 aspect-video flex items-center justify-center overflow-hidden">
                       {m.messageType === 'image' ? (
-                        <a
-                          href={m.mediaUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full h-full block"
-                        >
-                          <img
-                            src={m.mediaUrl}
-                            alt={m.text || 'Shared photo'}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        </a>
+                        <GalleryPhotoThumb
+                          url={m.mediaUrl}
+                          alt={m.text || 'Shared photo'}
+                          lang={lang}
+                        />
                       ) : (
                         <InlineChatVideo
                           url={m.mediaUrl}

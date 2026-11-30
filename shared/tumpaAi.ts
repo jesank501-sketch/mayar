@@ -372,25 +372,23 @@ export async function generateTumpaChatReply(params: {
       apiVersion: 'v1beta',
       model: 'gemini-3.1-flash-lite',
       thinkingLevel: ThinkingLevel.MINIMAL,
-      timeoutMs: 11000,
-    },
-    {
-      apiVersion: 'v1',
-      model: 'gemini-3.1-flash-lite',
-      thinkingLevel: ThinkingLevel.MINIMAL,
-      timeoutMs: 8000,
-    },
-    {
-      apiVersion: 'v1beta',
-      model: 'gemini-3.1-flash-lite',
-      thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 8000,
+      timeoutMs: 9500,
     },
     {
       apiVersion: 'v1beta',
       model: 'gemini-4-hydrogen',
+      timeoutMs: 9000,
+    },
+    {
+      apiVersion: 'v1beta',
+      model: 'gemini-3.1-flash-lite',
       thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 7000,
+      timeoutMs: 8000,
+    },
+    {
+      apiVersion: 'v1',
+      model: 'gemini-4-hydrogen',
+      timeoutMs: 7500,
     },
   ];
 

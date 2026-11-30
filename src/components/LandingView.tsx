@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Heart,
@@ -30,7 +30,21 @@ export const LandingView: React.FC<LandingViewProps> = ({
   onToggleLang,
   onOpenChatPopup,
 }) => {
+  const [heroImgLoaded, setHeroImgLoaded] = useState(false);
   const [heroImgError, setHeroImgError] = useState(false);
+  const [heroRetryCount, setHeroRetryCount] = useState(0);
+  const heroImgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const img = heroImgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setHeroImgLoaded(true);
+      setHeroImgError(false);
+    }
+  }, [heroRetryCount]);
+
+  const effectiveHeroSrc =
+    heroRetryCount > 0 ? `${HERO_IMAGE_URL}?retry=${heroRetryCount}` : HERO_IMAGE_URL;
 
   const isPersonaActive =
     settings.aiEnabled !== false &&
@@ -178,21 +192,42 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
             {/* Right Romantic Portrait Showcase */}
             <div className="lg:col-span-6 flex">
-              <div className="relative w-full rounded-2xl overflow-hidden border border-rose-200/80 bg-[#3B0A1B] shadow-sm min-h-[390px] sm:min-h-[480px] lg:min-h-[520px]">
+              <div className="relative w-full rounded-2xl overflow-hidden border border-rose-200/80 bg-[#3B0A1B] shadow-sm h-[420px] sm:h-[490px] lg:h-[540px]">
+                {!heroImgError && !heroImgLoaded && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-br from-[#500724] via-[#700D32] to-[#3B0A1B] animate-pulse"
+                  />
+                )}
                 {!heroImgError ? (
                   <img
-                    src={HERO_IMAGE_URL}
+                    ref={heroImgRef}
+                    src={effectiveHeroSrc}
                     alt={
                       lang === 'bn'
                         ? `${settings.pageName} — একান্ত রোমান্টিক মুহূর্ত`
                         : `${settings.pageName} romantic portrait`
                     }
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgError(true)}
-                    className="w-full h-full object-cover object-top"
+                    loading="eager"
+                    decoding="async"
+                    fetchPriority="high"
+                    onLoad={() => {
+                      setHeroImgLoaded(true);
+                      setHeroImgError(false);
+                    }}
+                    onError={() => {
+                      if (heroRetryCount < 1) {
+                        setHeroRetryCount((prev) => prev + 1);
+                      } else {
+                        setHeroImgError(true);
+                      }
+                    }}
+                    className={`w-full h-full object-cover object-top transition-opacity duration-300 ${
+                      heroImgLoaded ? 'opacity-100' : 'opacity-0'
+                    }`}
                   />
                 ) : (
-                  <div className="w-full h-full min-h-[390px] p-10 flex flex-col items-center justify-center text-center bg-gradient-to-br from-[#500724] via-[#700D32] to-[#3B0A1B] text-rose-100">
+                  <div className="w-full h-full p-10 flex flex-col items-center justify-center text-center bg-gradient-to-br from-[#500724] via-[#700D32] to-[#3B0A1B] text-rose-100">
                     <Heart className="w-10 h-10 mb-3 text-rose-300" />
                     <p className="text-base font-semibold">{settings.pageName}</p>
                     <p className="text-xs text-rose-200/80 mt-1">{settings.tagline}</p>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play, Reply } from 'lucide-react';
+import { ImageOff, Pause, Play, RefreshCw, Reply } from 'lucide-react';
 import { ChatMessage, Language } from '../types';
 import { isSafeMediaUrl } from '../utils/media';
 import { InlineChatVideo } from './VideoPlayerModal';
@@ -149,10 +149,23 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
   onJumpToMessage,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgRetry, setImgRetry] = useState(0);
   const mType = message.messageType || 'text';
   const url = message.mediaUrl || '';
   const safeUrl = isSafeMediaUrl(url);
   const hasReplyQuote = Boolean(message.replyToMessageId);
+  const isExternalUrl = url.startsWith('https://');
+  const displayUrl =
+    imgRetry > 0 && !url.startsWith('data:')
+      ? `${url}${url.includes('?') ? '&' : '?'}retry=${imgRetry}`
+      : url;
+
+  useEffect(() => {
+    setImgError(false);
+    setImgLoaded(false);
+    setImgRetry(0);
+  }, [url]);
 
   return (
     <div className="space-y-2 max-w-full">
@@ -190,16 +203,66 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="block overflow-hidden rounded-xl bg-slate-100 w-full max-w-[260px] sm:max-w-[320px]"
+          className="relative block overflow-hidden rounded-xl bg-slate-200/60 w-full max-w-[260px] sm:max-w-[320px]"
         >
+          {!imgLoaded && (
+            <div
+              aria-hidden="true"
+              className="w-[220px] sm:w-[260px] h-40 bg-slate-200/80 animate-pulse rounded-xl"
+            />
+          )}
           <img
-            src={url}
+            src={displayUrl}
             alt={message.text || 'Shared photo'}
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className="w-full max-h-72 object-cover rounded-xl"
+            loading="lazy"
+            decoding="async"
+            referrerPolicy={isExternalUrl ? 'no-referrer' : undefined}
+            onLoad={() => {
+              setImgLoaded(true);
+              setImgError(false);
+            }}
+            onError={() => {
+              setImgLoaded(false);
+              setImgError(true);
+            }}
+            className={`w-full max-h-72 object-cover rounded-xl transition-opacity duration-200 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0 h-full'
+            }`}
           />
         </a>
+      )}
+
+      {mType === 'image' && safeUrl && imgError && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-xs ${
+            isOwn
+              ? 'bg-rose-700/70 text-rose-50'
+              : 'bg-slate-100 border border-slate-200 text-slate-700'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <ImageOff className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              {lang === 'bn' ? 'ছবি লোড হয়নি' : 'Image failed to load'}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setImgError(false);
+              setImgLoaded(false);
+              setImgRetry((prev) => prev + 1);
+            }}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium shrink-0 cursor-pointer ${
+              isOwn
+                ? 'bg-white/20 hover:bg-white/30 text-white'
+                : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-700'
+            }`}
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>{lang === 'bn' ? 'আবার দেখুন' : 'Retry'}</span>
+          </button>
+        </div>
       )}
 
       {mType === 'video' && safeUrl && (

@@ -85,6 +85,9 @@ export async function ensurePublicSettingsInitialized(admin: User): Promise<void
         greetingMessage: DEFAULT_PAGE_SETTINGS.greetingMessage,
         offlineAutoReply: DEFAULT_PAGE_SETTINGS.offlineAutoReply,
         adminAvatarURL: DEFAULT_PAGE_SETTINGS.adminAvatarURL,
+        aiEnabled: DEFAULT_PAGE_SETTINGS.aiEnabled,
+        aiMode: DEFAULT_PAGE_SETTINGS.aiMode,
+        aiPersonaNotes: DEFAULT_PAGE_SETTINGS.aiPersonaNotes,
         updatedAt: serverTimestamp(),
         updatedBy: admin.uid,
       });
@@ -594,9 +597,10 @@ export async function requestAiPersonaReply(params: {
   const timeoutId = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 35_000);
+  }, 45_000);
 
-  const apiUrl = `${getAiApiBase()}/api/ai/chat-reply`;
+  const configuredBase = getAiApiBase();
+  const primaryApiUrl = `${configuredBase}/api/ai/chat-reply`;
   const payload = JSON.stringify({
     threadId,
     clientName,
@@ -605,9 +609,9 @@ export async function requestAiPersonaReply(params: {
     messages: messages.slice(-14),
   });
 
-  const postReply = async (forceRefreshToken: boolean): Promise<Response> => {
+  const postReply = async (targetUrl: string, forceRefreshToken: boolean): Promise<Response> => {
     const idToken = await user.getIdToken(forceRefreshToken);
-    return await fetch(apiUrl, {
+    return await fetch(targetUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -618,10 +622,71 @@ export async function requestAiPersonaReply(params: {
     });
   };
 
+  const isNetworkFetchError = (err: unknown): boolean => {
+    if (!(err instanceof Error)) return false;
+    const lower = err.message.toLowerCase();
+    return (
+      lower.includes('failed to fetch') ||
+      lower.includes('load failed') ||
+      lower.includes('networkerror') ||
+      lower.includes('fetch')
+    );
+  };
+
+  const diagnoseFetchFailure = async (): Promise<{ error: string; noBackend?: boolean }> => {
+    try {
+      const healthResp = await fetch('/api/health', { cache: 'no-store' });
+      const healthType = (healthResp.headers.get('content-type') ?? '').toLowerCase();
+      if (!healthResp.ok || !healthType.includes('application/json')) {
+        return {
+          noBackend: true,
+          error:
+            'এই ডোমেইনে AI সার্ভার (/api/ai/chat-reply) চালু নেই। নতুন কোড (functions ফোল্ডারসহ) GitHub-এ পুশ করে Cloudflare Pages-এ পুনরায় Deploy করুন।',
+        };
+      }
+      const healthData = (await healthResp.json().catch(() => null)) as {
+        ok?: boolean;
+        aiConfigured?: boolean;
+      } | null;
+      if (!healthData?.ok) {
+        return {
+          noBackend: true,
+          error:
+            'এই ডোমেইনে AI সার্ভার (/api/ai/chat-reply) চালু নেই। Cloudflare Pages-এ নতুন কোড Deploy করুন।',
+        };
+      }
+      if (healthData.aiConfigured === false) {
+        return {
+          error:
+            'Cloudflare Pages-এর Environment variables (Production)-এ GEMINI_API_KEY সেট করা নেই। সেট করে পুনরায় Deploy করুন।',
+        };
+      }
+      return {
+        error: 'সার্ভারের সাথে সংযোগে সাময়িক সমস্যা হয়েছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।',
+      };
+    } catch {
+      return {
+        error: 'সার্ভারের সাথে সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট সংযোগ বা পেজ রিলোড করে আবার চেষ্টা করুন।',
+      };
+    }
+  };
+
   try {
-    let resp = await postReply(false);
+    let activeUrl = primaryApiUrl;
+    let resp: Response;
+    try {
+      resp = await postReply(activeUrl, false);
+    } catch (firstErr) {
+      if (configuredBase && isNetworkFetchError(firstErr) && !controller.signal.aborted) {
+        activeUrl = '/api/ai/chat-reply';
+        resp = await postReply(activeUrl, false);
+      } else {
+        throw firstErr;
+      }
+    }
+
     if (resp.status === 401) {
-      resp = await postReply(true);
+      resp = await postReply(activeUrl, true);
     }
 
     const rawBody = await resp.text().catch(() => '');
@@ -645,7 +710,7 @@ export async function requestAiPersonaReply(params: {
       const serverErr =
         typeof data?.error === 'string' && data.error.trim()
           ? data.error.trim()
-          : formatAiHttpFailureMessage(resp.status, resp.url || apiUrl);
+          : formatAiHttpFailureMessage(resp.status, resp.url || activeUrl);
       return {
         replyText: null,
         error: serverErr,
@@ -656,7 +721,7 @@ export async function requestAiPersonaReply(params: {
     if (!data) {
       return {
         replyText: null,
-        error: formatAiHttpFailureMessage(resp.status, resp.url || apiUrl),
+        error: formatAiHttpFailureMessage(resp.status, resp.url || activeUrl),
         noBackend: !resp.url.includes('__cookie_check'),
       };
     }
@@ -676,6 +741,10 @@ export async function requestAiPersonaReply(params: {
         replyText: null,
         error: 'উত্তর আসতে একটু দেরি হচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
       };
+    }
+    if (isNetworkFetchError(err)) {
+      const diag = await diagnoseFetchFailure();
+      return { replyText: null, ...diag };
     }
     const msg = err instanceof Error && err.message ? err.message : 'নেটওয়ার্ক সমস্যা হয়েছে। আবার চেষ্টা করুন।';
     return { replyText: null, error: msg };

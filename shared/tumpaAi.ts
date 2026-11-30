@@ -54,11 +54,26 @@ export function isAllowedClientCaller(caller: VerifiedCaller | null): caller is 
   return caller.emailVerified || SYNTHETIC_PHONE_EMAIL_REGEX.test(caller.email);
 }
 
+function createTimeoutHandle(timeoutMs: number): {
+  signal: AbortSignal;
+  clear: () => void;
+} {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => {
+    controller.abort(new Error(`Timed out after ${timeoutMs}ms`));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    clear: () => globalThis.clearTimeout(timer),
+  };
+}
+
 export async function verifyFirebaseIdToken(
   idToken: string,
   firebaseConfig: FirebaseAppletConfig,
 ): Promise<VerifiedCaller | null> {
   if (!idToken || idToken.length > 4096) return null;
+  const timeout = createTimeoutHandle(8000);
   try {
     const resp = await fetch(
       `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
@@ -66,7 +81,7 @@ export async function verifyFirebaseIdToken(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
-        signal: AbortSignal.timeout(8000),
+        signal: timeout.signal,
       },
     );
     if (!resp.ok) {
@@ -86,6 +101,8 @@ export async function verifyFirebaseIdToken(
   } catch (err) {
     console.warn('Firebase token verification error:', err instanceof Error ? err.message : err);
     return null;
+  } finally {
+    timeout.clear();
   }
 }
 
@@ -94,15 +111,18 @@ export async function checkAdminDocWithToken(
   idToken: string,
   firebaseConfig: FirebaseAppletConfig,
 ): Promise<boolean> {
+  const timeout = createTimeoutHandle(8000);
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents/admins/${encodeURIComponent(uid)}`;
     const resp = await fetch(url, {
       headers: { Authorization: `Bearer ${idToken}` },
-      signal: AbortSignal.timeout(8000),
+      signal: timeout.signal,
     });
     return resp.ok;
   } catch {
     return false;
+  } finally {
+    timeout.clear();
   }
 }
 
@@ -262,6 +282,22 @@ export function isModelNotFoundOrUnsupportedError(err: unknown): boolean {
   );
 }
 
+export function isEndpointOrAuthGeminiError(err: unknown): boolean {
+  const status = (err as { status?: unknown })?.status;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (status === 401 || status === 403) return true;
+  if (
+    msg.includes('PERMISSION_DENIED') ||
+    msg.includes('SERVICE_DISABLED') ||
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('UNAUTHENTICATED') ||
+    msg.includes('API key not valid')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isTransientOrFallbackGeminiError(err: unknown): boolean {
   if (isModelNotFoundOrUnsupportedError(err)) return true;
   const errName = (err as { name?: unknown })?.name;
@@ -306,7 +342,13 @@ export function resolveGeminiErrorPayload(
       error: `${serviceName} API key is not configured on the server.`,
     };
   }
-  if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
+  if (msg.includes('SERVICE_DISABLED')) {
+    return {
+      status: 500,
+      error: `${serviceName} API is disabled for this key's Google Cloud project. Enable the Gemini API or check your GEMINI_API_KEY in Settings > Secrets.`,
+    };
+  }
+  if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('UNAUTHENTICATED')) {
     return {
       status: 500,
       error: `${serviceName} API key rejected. Please check your key in Settings > Secrets.`,
@@ -362,44 +404,93 @@ export async function generateTumpaChatReply(params: {
     parts: [{ text: t.text }],
   }));
 
-  const candidates: Array<{
-    apiVersion: 'v1beta' | 'v1';
+  const isVertexCandidateKey = cleanKey.startsWith('AQ.');
+
+  type CandidateConfig = {
+    group: 'gemini-api' | 'vertex-express';
+    apiVersion?: 'v1beta' | 'v1';
+    vertexai?: boolean;
     model: string;
     thinkingLevel?: ThinkingLevel;
     timeoutMs: number;
-  }> = [
+  };
+
+  const standardCandidates: CandidateConfig[] = [
     {
+      group: 'gemini-api',
+      apiVersion: 'v1beta',
+      model: 'gemini-3.5-flash-lite',
+      timeoutMs: 12000,
+    },
+    {
+      group: 'gemini-api',
+      apiVersion: 'v1beta',
+      model: 'gemini-3.8-flash',
+      timeoutMs: 12000,
+    },
+    {
+      group: 'gemini-api',
+      apiVersion: 'v1beta',
+      model: 'gemini-4-hydrogen',
+      thinkingLevel: ThinkingLevel.LOW,
+      timeoutMs: 20000,
+    },
+    {
+      group: 'gemini-api',
       apiVersion: 'v1beta',
       model: 'gemini-3.1-flash-lite',
       thinkingLevel: ThinkingLevel.MINIMAL,
-      timeoutMs: 9500,
-    },
-    {
-      apiVersion: 'v1beta',
-      model: 'gemini-4-hydrogen',
-      timeoutMs: 9000,
-    },
-    {
-      apiVersion: 'v1beta',
-      model: 'gemini-3.1-flash-lite',
-      thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 8000,
-    },
-    {
-      apiVersion: 'v1',
-      model: 'gemini-4-hydrogen',
-      timeoutMs: 7500,
+      timeoutMs: 20000,
     },
   ];
 
+  const vertexCandidates: CandidateConfig[] = isVertexCandidateKey
+    ? [
+        {
+          group: 'vertex-express',
+          vertexai: true,
+          model: 'gemini-2.5-flash',
+          timeoutMs: 12000,
+        },
+        {
+          group: 'vertex-express',
+          vertexai: true,
+          model: 'gemini-2.5-flash-lite',
+          timeoutMs: 10000,
+        },
+        {
+          group: 'vertex-express',
+          vertexai: true,
+          model: 'gemini-3.5-flash-lite',
+          timeoutMs: 10000,
+        },
+        {
+          group: 'vertex-express',
+          vertexai: true,
+          model: 'gemini-3.8-flash',
+          timeoutMs: 10000,
+        },
+      ]
+    : [];
+
+  const candidates: CandidateConfig[] = [...standardCandidates, ...vertexCandidates];
+  const disabledGroups = new Set<'gemini-api' | 'vertex-express'>();
+
   let rawReply = '';
   let lastErr: unknown = null;
+  let firstTransientErr: unknown = null;
+  let firstAuthErr: unknown = null;
 
   for (let idx = 0; idx < candidates.length; idx += 1) {
     const candidate = candidates[idx];
+    if (disabledGroups.has(candidate.group)) {
+      continue;
+    }
+
     const ai = new GoogleGenAI({
       apiKey: cleanKey,
-      apiVersion: candidate.apiVersion,
+      ...(candidate.vertexai ? { vertexai: true } : {}),
+      ...(candidate.apiVersion ? { apiVersion: candidate.apiVersion } : {}),
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
@@ -408,16 +499,17 @@ export async function generateTumpaChatReply(params: {
     });
 
     if (idx > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
 
+    const timeout = createTimeoutHandle(candidate.timeoutMs);
     try {
       const response = await ai.models.generateContent({
         model: candidate.model,
         contents,
         config: {
           systemInstruction,
-          abortSignal: AbortSignal.timeout(candidate.timeoutMs),
+          abortSignal: timeout.signal,
           ...(candidate.thinkingLevel
             ? { thinkingConfig: { thinkingLevel: candidate.thinkingLevel } }
             : {}),
@@ -427,28 +519,54 @@ export async function generateTumpaChatReply(params: {
       if (text) {
         rawReply = text;
         lastErr = null;
+        firstTransientErr = null;
+        firstAuthErr = null;
         break;
       }
       const finishReason = response.candidates?.[0]?.finishReason;
       console.warn(
-        `AI chat model ${candidate.model} (${candidate.apiVersion}, ${candidate.thinkingLevel ?? 'default'}) returned empty text (finishReason=${String(finishReason ?? 'unknown')})`,
+        `AI chat model ${candidate.model} (${candidate.apiVersion ?? 'vertex'}, ${candidate.thinkingLevel ?? 'default'}) returned empty text (finishReason=${String(finishReason ?? 'unknown')})`,
       );
       lastErr = new Error('Gemini returned an empty response');
     } catch (err) {
+      if (isEndpointOrAuthGeminiError(err)) {
+        if (!firstAuthErr) {
+          firstAuthErr = err;
+        }
+        disabledGroups.add(candidate.group);
+        const hasOtherGroupRemaining = candidates
+          .slice(idx + 1)
+          .some((next) => !disabledGroups.has(next.group));
+        if (hasOtherGroupRemaining) {
+          console.warn(
+            `AI chat endpoint group ${candidate.group} failed auth/service check, trying alternate endpoint:`,
+            err instanceof Error ? err.message : err,
+          );
+          lastErr = err;
+          continue;
+        }
+        throw firstTransientErr ?? firstAuthErr;
+      }
+
+      if (!firstTransientErr && !isModelNotFoundOrUnsupportedError(err)) {
+        firstTransientErr = err;
+      }
       if (isTransientOrFallbackGeminiError(err) && idx < candidates.length - 1) {
         console.warn(
-          `AI chat model ${candidate.model} (${candidate.apiVersion}) failed, trying fallback:`,
+          `AI chat model ${candidate.model} (${candidate.apiVersion ?? 'vertex'}) failed, trying fallback:`,
           err instanceof Error ? err.message : err,
         );
         lastErr = err;
         continue;
       }
-      throw err;
+      throw firstTransientErr && isModelNotFoundOrUnsupportedError(err) ? firstTransientErr : err;
+    } finally {
+      timeout.clear();
     }
   }
 
-  if (lastErr && !rawReply) {
-    throw lastErr;
+  if (!rawReply && (firstTransientErr || firstAuthErr || lastErr)) {
+    throw firstTransientErr ?? firstAuthErr ?? lastErr;
   }
   if (!rawReply) {
     throw new Error('Gemini returned an empty response');

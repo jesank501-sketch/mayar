@@ -558,7 +558,11 @@ async function safeParseApiJson<T>(resp: Response, fallbackMsg: string): Promise
   const contentType = (resp.headers.get('content-type') ?? '').toLowerCase();
   const trimmed = rawText.trimStart();
 
-  if (trimmed.startsWith('<') || (!contentType.includes('application/json') && trimmed.startsWith('<!'))) {
+  if (
+    trimmed.startsWith('<') ||
+    ((resp.status === 404 || resp.status === 405 || !contentType.includes('application/json')) &&
+      !trimmed.startsWith('{'))
+  ) {
     throw new Error(
       'BACKEND_HTML_RESPONSE: সার্ভার API পাওয়া যায়নি।',
     );

@@ -1,0 +1,126 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  checkAdminDocWithToken,
+  type ChatTurnInput,
+  type FirebaseAppletConfig,
+  generateTumpaChatReply,
+  isAllowedClientCaller,
+  normalizeChatTurns,
+  parseTumpaReplyStage,
+  resolveGeminiErrorPayload,
+  SAFE_ID_REGEX,
+  verifyFirebaseIdToken,
+} from '../../shared/tumpaAi.ts';
+
+function loadFirebaseConfig(): FirebaseAppletConfig {
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(import.meta.dirname ?? process.cwd(), '../../firebase-applet-config.json'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        return JSON.parse(fs.readFileSync(candidate, 'utf-8')) as FirebaseAppletConfig;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  throw new Error('firebase-applet-config.json not found');
+}
+
+const JSON_HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function jsonResponse(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: JSON_HEADERS,
+  });
+}
+
+export async function OPTIONS(): Promise<Response> {
+  return new Response(null, { status: 204, headers: JSON_HEADERS });
+}
+
+export async function POST(req: Request): Promise<Response> {
+  try {
+    const firebaseConfig = loadFirebaseConfig();
+    const authHeader = req.headers.get('authorization') ?? '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const caller = await verifyFirebaseIdToken(token, firebaseConfig);
+    if (!isAllowedClientCaller(caller)) {
+      return jsonResponse(401, { error: 'Authentication required' });
+    }
+
+    const body = (await req.json().catch(() => null)) as {
+      threadId?: unknown;
+      clientName?: unknown;
+      customPersonaNotes?: unknown;
+      replyStage?: unknown;
+      messages?: ChatTurnInput[];
+    } | null;
+
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    if (!SAFE_ID_REGEX.test(threadId)) {
+      return jsonResponse(400, { error: 'Invalid thread identifier' });
+    }
+
+    if (threadId !== caller.uid) {
+      const isBootstrappedAdmin =
+        caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+      const isAllowedAdmin =
+        isBootstrappedAdmin ||
+        (await checkAdminDocWithToken(caller.uid, token, firebaseConfig));
+      if (!isAllowedAdmin) {
+        return jsonResponse(401, { error: 'Not authorized for this conversation' });
+      }
+    }
+
+    const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
+    if (rawMessages.length === 0) {
+      return jsonResponse(400, { error: 'Conversation messages are required' });
+    }
+
+    const normalizedTurns = normalizeChatTurns(rawMessages);
+    if (
+      normalizedTurns.length === 0 ||
+      normalizedTurns[normalizedTurns.length - 1].role !== 'user'
+    ) {
+      return jsonResponse(400, { error: 'Latest message must come from client' });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? '';
+    if (!apiKey) {
+      return jsonResponse(500, {
+        error:
+          'Vercel-এ GEMINI_API_KEY সেট করা নেই। Project Settings > Environment Variables-এ GEMINI_API_KEY যোগ করে Redeploy করুন।',
+      });
+    }
+
+    const replyText = await generateTumpaChatReply({
+      apiKey,
+      clientName: typeof body?.clientName === 'string' ? body.clientName : '',
+      customPersonaNotes:
+        typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
+      replyStage: parseTumpaReplyStage(body?.replyStage),
+      turns: normalizedTurns,
+    });
+
+    return jsonResponse(200, { replyText });
+  } catch (err) {
+    console.error('Vercel AI chat reply failed:', err);
+    const { status, error } = resolveGeminiErrorPayload(
+      err,
+      'Gemini Chat',
+      'Could not generate reply right now.',
+    );
+    return jsonResponse(status, { error });
+  }
+}

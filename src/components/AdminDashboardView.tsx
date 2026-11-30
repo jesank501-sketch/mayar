@@ -11,6 +11,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bell,
   BellOff,
@@ -170,6 +171,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   // Settings & Avatar modal state
   const [settingsForm, setSettingsForm] = useState<PublicPageSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [enablingQuickAi, setEnablingQuickAi] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [aiServerStatus, setAiServerStatus] = useState<
@@ -234,7 +236,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const apiBase = configuredBase ? configuredBase.replace(/\/+$/, '') : '';
     void (async () => {
       try {
-        const resp = await fetch(`${apiBase}/api/health`);
+        let resp: Response;
+        try {
+          resp = await fetch(`${apiBase}/api/health`, { cache: 'no-store' });
+        } catch {
+          if (apiBase) {
+            resp = await fetch('/api/health', { cache: 'no-store' });
+          } else {
+            if (active) setAiServerStatus('no_backend');
+            return;
+          }
+        }
         const contentType = (resp.headers.get('content-type') ?? '').toLowerCase();
         if (!resp.ok || !contentType.includes('application/json')) {
           if (active) setAiServerStatus('no_backend');
@@ -935,6 +947,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const isGlobalAiOff = settings.aiEnabled === false || settings.aiMode === 'off';
+
+  const handleQuickEnableAi = async () => {
+    if (enablingQuickAi) return;
+    setEnablingQuickAi(true);
+    try {
+      const nextSettings: PublicPageSettings = {
+        ...settings,
+        aiEnabled: true,
+        aiMode: 'always',
+        aiPersonaNotes: settings.aiPersonaNotes || DEFAULT_AI_PERSONA_NOTES,
+      };
+      await savePublicSettings(user, nextSettings);
+      setSettingsForm(nextSettings);
+      setSettingsSavedMsg(
+        lang === 'bn' ? 'AI অটো-রিপ্লাই চালু করা হয়েছে।' : 'AI auto-reply enabled.',
+      );
+    } finally {
+      setEnablingQuickAi(false);
+    }
+  };
+
   const handleSaveAdminPhoto = async (newPhotoURL: string) => {
     await updateUserProfilePhoto({
       user,
@@ -1226,6 +1260,34 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           {lang === 'bn' ? 'সেটিংস' : 'Settings'}
         </button>
       </div>
+
+      {/* Global AI Auto-Reply OFF Warning Banner */}
+      {isGlobalAiOff && (
+        <div className="bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="font-medium">
+              {lang === 'bn'
+                ? 'AI অটো-রিপ্লাই বর্তমানে বন্ধ (OFF) আছে — তাই নতুন কোনো মেসেজে অটো উত্তর যাচ্ছে না।'
+                : 'AI Auto-Reply is currently turned OFF — visitors are not receiving automatic replies.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleQuickEnableAi()}
+            disabled={enablingQuickAi}
+            className="px-3 py-1 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold rounded-lg cursor-pointer shrink-0"
+          >
+            {enablingQuickAi
+              ? lang === 'bn'
+                ? 'চালু হচ্ছে...'
+                : 'Enabling...'
+              : lang === 'bn'
+                ? 'এখনই চালু করুন'
+                : 'Turn On Now'}
+          </button>
+        </div>
+      )}
 
       {/* Incoming User Message Alert Banner (Admin) */}
       {incomingThreadAlert && (
@@ -2965,10 +3027,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       : aiServerStatus === 'missing_key'
                         ? lang === 'bn'
                           ? 'এই ডোমেইনের সার্ভারে GEMINI_API_KEY সেট করা নেই। হোস্টিংয়ের Environment Variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।'
-                          : 'GEMINI_API_KEY is missing in your server or Netlify Environment Variables.'
+                          : 'GEMINI_API_KEY is missing in your hosting Environment Variables.'
                         : lang === 'bn'
-                          ? 'এই Netlify লিংকে শুধু স্ট্যাটিক ফাইল (dist) আপলোড করা হয়েছে, তাই AI সার্ভার নেই। AI অটো-রিপ্লাই চালু রাখতে AI Studio অ্যাপ লিংক থেকে চালান অথবা GitHub/Netlify-তে পুরো প্রোজেক্ট (netlify/functions সহ) ডিপ্লয় করে Environment Variables-এ GEMINI_API_KEY দিন।'
-                          : 'Static-only host detected without AI backend functions. Deploy full repo (with netlify/functions) + GEMINI_API_KEY env var, or use the live app server URL.'}
+                          ? 'এই ডোমেইনে শুধু স্ট্যাটিক ফাইল আপলোড করা হয়েছে, তাই AI সার্ভার (/api/ai/chat-reply) নেই। অটো-রিপ্লাই চালু রাখতে AI Studio অ্যাপ থেকে চালান অথবা Cloudflare Pages (functions/ সহ), Vercel (api/ সহ) বা Netlify-তে পুরো প্রোজেক্ট ডিপ্লয় করে Environment Variables-এ GEMINI_API_KEY দিন।'
+                          : 'Static-only host detected without AI backend functions. Deploy full repo (with functions/ or api/) + GEMINI_API_KEY env var, or use the live app server URL.'}
                   </div>
                 )}
               </div>

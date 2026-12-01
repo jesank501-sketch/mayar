@@ -11,7 +11,6 @@ import {
   where,
 } from 'firebase/firestore';
 import {
-  AlertTriangle,
   ArrowLeft,
   Bell,
   BellOff,
@@ -60,6 +59,7 @@ import {
 import {
   AdminPresence,
   AiChatMode,
+  applyRomanticPreset,
   BroadcastCategory,
   BroadcastMessage,
   ChatMessage,
@@ -72,6 +72,7 @@ import {
   PresenceMode,
   PublicPageSettings,
   ReplyTarget,
+  ROMANTIC_TUMPA_PRESETS,
   SponsoredLinksConfig,
   UserLinkState,
 } from '../types';
@@ -107,6 +108,11 @@ interface AdminDashboardViewProps {
   adminPresence: AdminPresence | null;
   adminOnline: boolean;
   lang: Language;
+  romanticMode?: boolean;
+  autoRotateRomanticPreset?: boolean;
+  activeRomanticPresetIndex?: number;
+  onToggleRomanticMode?: (next: boolean) => void;
+  onToggleAutoRotateRomanticPreset?: (next: boolean) => void;
   onToggleLang: () => void;
   onSignOut: () => void;
   onEnterClientPreview: () => void;
@@ -129,11 +135,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   adminPresence,
   adminOnline,
   lang,
+  romanticMode = true,
+  autoRotateRomanticPreset = true,
+  activeRomanticPresetIndex = 0,
+  onToggleRomanticMode,
+  onToggleAutoRotateRomanticPreset,
   onToggleLang,
   onSignOut,
   onEnterClientPreview,
 }) => {
   const [section, setSection] = useState<AdminSection>('inbox');
+  const [manualPresetIdx, setManualPresetIdx] = useState(0);
   const [presenceMode, setPresenceMode] = useState<PresenceMode>(
     adminPresence?.mode || 'auto',
   );
@@ -172,7 +184,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   // Settings & Avatar modal state
   const [settingsForm, setSettingsForm] = useState<PublicPageSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [enablingQuickAi, setEnablingQuickAi] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [aiServerStatus, setAiServerStatus] = useState<
@@ -993,34 +1004,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setSavingSettings(true);
     setSettingsSavedMsg(null);
     try {
-      await savePublicSettings(user, settingsForm);
+      const protectedSettings: PublicPageSettings = {
+        ...settingsForm,
+        aiEnabled: true,
+        aiMode: settingsForm.aiMode === 'offline_only' ? 'offline_only' : 'always',
+      };
+      await savePublicSettings(user, protectedSettings);
+      setSettingsForm(protectedSettings);
       setSettingsSavedMsg(
         lang === 'bn' ? 'সেটিংস সংরক্ষিত হয়েছে।' : 'Page settings saved.',
       );
     } finally {
       setSavingSettings(false);
-    }
-  };
-
-  const isGlobalAiOff = settings.aiEnabled === false || settings.aiMode === 'off';
-
-  const handleQuickEnableAi = async () => {
-    if (enablingQuickAi) return;
-    setEnablingQuickAi(true);
-    try {
-      const nextSettings: PublicPageSettings = {
-        ...settings,
-        aiEnabled: true,
-        aiMode: 'always',
-        aiPersonaNotes: settings.aiPersonaNotes || DEFAULT_AI_PERSONA_NOTES,
-      };
-      await savePublicSettings(user, nextSettings);
-      setSettingsForm(nextSettings);
-      setSettingsSavedMsg(
-        lang === 'bn' ? 'AI অটো-রিপ্লাই চালু করা হয়েছে।' : 'AI auto-reply enabled.',
-      );
-    } finally {
-      setEnablingQuickAi(false);
     }
   };
 
@@ -1120,19 +1115,31 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }, [threads, linkReviewSearch]);
 
   return (
-    <div className="h-[100dvh] w-full bg-slate-100 flex flex-col overflow-hidden">
+    <div
+      className={`h-[100dvh] w-full flex flex-col overflow-hidden ${
+        romanticMode ? 'bg-[#FFF5F7] text-[#2D161E]' : 'bg-[#F0F2F5] text-[#050505]'
+      }`}
+    >
       {/* Top Bar */}
-      <header className="h-14 bg-white border-b border-slate-200 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 shrink-0 pt-safe">
-        <div className="flex items-center gap-3 min-w-0">
+      <header
+        className={`h-14 bg-white border-b px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 shrink-0 pt-safe ${
+          romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'
+        }`}
+      >
+        <div className="flex-1 md:flex-initial flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={() => setPhotoModalOpen(true)}
             title={lang === 'bn' ? 'অ্যাডমিন প্রোফাইল ছবি পরিবর্তন করুন' : 'Change Admin Avatar'}
             className="relative group cursor-pointer shrink-0"
           >
-            <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" />
+            <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" online={adminOnline} />
           </button>
-          <span className="text-base font-bold text-slate-900 tracking-tight whitespace-nowrap shrink-0 font-display">
+          <span
+            className={`text-sm sm:text-base font-bold tracking-tight truncate font-display ${
+              romanticMode ? 'text-[#2D161E]' : 'text-[#050505]'
+            }`}
+          >
             {settings.pageName}
           </span>
         </div>
@@ -1193,12 +1200,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </nav>
 
         {/* Actions + Live Active Status Control */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <select
             aria-label={lang === 'bn' ? 'অ্যাক্টিভ স্ট্যাটাস' : 'Active Status'}
             value={presenceMode}
             onChange={(e) => void handleChangePresenceMode(e.target.value as PresenceMode)}
-            className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border cursor-pointer focus:outline-none ${
+            className={`px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-lg border cursor-pointer focus:outline-none max-w-[116px] sm:max-w-none ${
               adminOnline
                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                 : 'bg-slate-100 text-slate-700 border-slate-200'
@@ -1277,12 +1284,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       </header>
 
       {/* Mobile Tab Strip */}
-      <div className="md:hidden bg-white border-b border-slate-200 px-2.5 py-1.5 flex items-center gap-1 shrink-0">
+      <div
+        className={`md:hidden bg-white border-b px-2.5 py-1.5 flex items-center gap-1 shrink-0 ${
+          romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setSection('inbox')}
-          className={`flex-1 min-h-[40px] py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
-            section === 'inbox' ? 'bg-blue-600 text-white' : 'text-slate-600'
+          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
+            section === 'inbox'
+              ? romanticMode
+                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
+                : 'bg-[#0084FF] text-white'
+              : 'text-[#65676B]'
           }`}
         >
           {lang === 'bn' ? `ইনবক্স (${totalUnreadCount})` : `Inbox (${totalUnreadCount})`}
@@ -1290,8 +1305,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <button
           type="button"
           onClick={() => setSection('broadcast')}
-          className={`flex-1 min-h-[40px] py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
-            section === 'broadcast' ? 'bg-blue-600 text-white' : 'text-slate-600'
+          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
+            section === 'broadcast'
+              ? romanticMode
+                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
+                : 'bg-[#0084FF] text-white'
+              : 'text-[#65676B]'
           }`}
         >
           {lang === 'bn' ? 'ব্রডকাস্ট' : 'Broadcast'}
@@ -1299,8 +1318,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <button
           type="button"
           onClick={() => setSection('links')}
-          className={`flex-1 min-h-[40px] py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
-            section === 'links' ? 'bg-blue-600 text-white' : 'text-slate-600'
+          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
+            section === 'links'
+              ? romanticMode
+                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
+                : 'bg-[#0084FF] text-white'
+              : 'text-[#65676B]'
           }`}
         >
           {lang === 'bn' ? 'লিংক' : 'Links'}
@@ -1308,41 +1331,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <button
           type="button"
           onClick={() => setSection('settings')}
-          className={`flex-1 min-h-[40px] py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
-            section === 'settings' ? 'bg-blue-600 text-white' : 'text-slate-600'
+          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
+            section === 'settings'
+              ? romanticMode
+                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
+                : 'bg-[#0084FF] text-white'
+              : 'text-[#65676B]'
           }`}
         >
           {lang === 'bn' ? 'সেটিংস' : 'Settings'}
         </button>
       </div>
-
-      {/* Global AI Auto-Reply OFF Warning Banner */}
-      {isGlobalAiOff && (
-        <div className="bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span className="font-medium">
-              {lang === 'bn'
-                ? 'AI অটো-রিপ্লাই বর্তমানে বন্ধ (OFF) আছে — তাই নতুন কোনো মেসেজে অটো উত্তর যাচ্ছে না।'
-                : 'AI Auto-Reply is currently turned OFF — visitors are not receiving automatic replies.'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleQuickEnableAi()}
-            disabled={enablingQuickAi}
-            className="px-3 py-1 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold rounded-lg cursor-pointer shrink-0"
-          >
-            {enablingQuickAi
-              ? lang === 'bn'
-                ? 'চালু হচ্ছে...'
-                : 'Enabling...'
-              : lang === 'bn'
-                ? 'এখনই চালু করুন'
-                : 'Turn On Now'}
-          </button>
-        </div>
-      )}
 
       {/* Incoming User Message Alert Banner (Admin) */}
       {incomingThreadAlert && (
@@ -1511,8 +1510,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     return (
                       <div
                         key={t.id}
-                        className={`flex items-center gap-2 px-4 py-3 transition-colors ${
-                          isSelected ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                        className={`flex items-center gap-2 px-3.5 py-2.5 mx-2 my-1 rounded-2xl transition-colors ${
+                          isSelected
+                            ? romanticMode
+                              ? 'bg-[#FDF2F5]'
+                              : 'bg-[#EBF5FF]'
+                            : 'hover:bg-[#F2F3F5]'
                         }`}
                       >
                         <button
@@ -1520,7 +1523,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           onClick={() => handleSelectThread(t)}
                           className="flex-1 flex items-center gap-3 min-w-0 text-left cursor-pointer"
                         >
-                          <Avatar src={t.clientPhotoURL} name={t.clientName} size="md" />
+                          <Avatar src={t.clientPhotoURL} name={t.clientName} size="md" online={isUnread} />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2">
                               <p
@@ -1667,13 +1670,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             ) : (
               <>
                 {/* Selected Client Header */}
-                <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`px-2.5 sm:px-6 py-2.5 sm:py-3.5 border-b flex items-center justify-between gap-2 sm:gap-4 shrink-0 ${
+                    romanticMode ? 'border-rose-100' : 'border-slate-200'
+                  }`}
+                >
+                  <div className="flex-1 flex items-center gap-2 sm:gap-3 min-w-0">
                     <button
                       type="button"
                       onClick={() => setSelectedThreadId(null)}
                       aria-label="Back to thread list"
-                      className="md:hidden min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+                      className="md:hidden min-w-[38px] min-h-[38px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
                     >
                       <ArrowLeft className="w-5 h-5" />
                     </button>
@@ -1682,11 +1689,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       name={selectedThread.clientName}
                       size="md"
                     />
-                    <div className="min-w-0">
+                    <div className="flex-1 min-w-0">
                       <h2 className="text-sm font-bold text-slate-900 truncate">
                         {selectedThread.clientName}
                       </h2>
-                      <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
+                      <p className="text-[11px] sm:text-xs text-slate-500 truncate flex items-center gap-1.5">
                         <span className="truncate">
                           {formatClientContactLabel({
                             email: selectedThread.clientEmail,
@@ -1704,7 +1711,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         </span>
                         {selectedThreadPushReady !== null && (
                           <span
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                            className={`hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
                               selectedThreadPushReady
                                 ? 'bg-emerald-50 text-emerald-700'
                                 : 'bg-amber-50 text-amber-700'
@@ -1727,7 +1734,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <span
                             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
                               selectedThread.unreadByClient === 0
-                                ? 'bg-blue-50 text-blue-700'
+                                ? romanticMode
+                                  ? 'bg-rose-50 text-[#BE123C]'
+                                  : 'bg-blue-50 text-blue-700'
                                 : 'bg-slate-100 text-slate-600'
                             }`}
                           >
@@ -1748,16 +1757,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                     {/* Unified Pics & Videos Section Toggle */}
                     <button
                       type="button"
                       onClick={() =>
                         setChatViewMode((prev) => (prev === 'chat' ? 'media' : 'chat'))
                       }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] p-1.5 sm:px-3 sm:py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         chatViewMode === 'media'
-                          ? 'bg-blue-600 text-white'
+                          ? romanticMode
+                            ? 'bg-[#E11D48] text-white'
+                            : 'bg-blue-600 text-white'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       }`}
                     >
@@ -1778,7 +1789,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           ? 'ভিডিও কল (লক / বন্ধ রাখা)'
                           : 'Video Call (Locked / Off)'
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-500 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 min-w-[36px] min-h-[36px] p-1.5 sm:px-3 sm:py-1.5 text-xs font-medium text-slate-500 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Video className="w-3.5 h-3.5 text-slate-400" />
                       <Lock className="w-3 h-3 text-slate-500" />
@@ -1790,7 +1801,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleToggleThreadStatus()}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] p-1.5 sm:px-3 sm:py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         selectedThread.status === 'resolved'
                           ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                           : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
@@ -1822,7 +1833,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       }
                       title={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Delete Chat'}
                       aria-label={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Delete Chat'}
-                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] p-1.5 sm:px-3 sm:py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">
@@ -1893,7 +1904,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     cycleCount: cycles,
                   });
                   return (
-                    <div className="px-4 sm:px-6 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="px-3 sm:px-6 py-1.5 sm:py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
                       <div className="flex flex-wrap items-center gap-2 text-slate-600 min-w-0">
                         <Link2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                         <span className="font-medium text-slate-800 tabular-nums">
@@ -1978,9 +1989,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     onDeleteMessage={handleDeleteMessage}
                   />
                 ) : (
-                  <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-4 bg-slate-50/40">
+                  <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-3 bg-white">
                     <div className="flex justify-center">
-                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-[11px] text-slate-500">
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F0F2F5] text-[11px] text-[#65676B]">
                         <Clock className="w-3 h-3 shrink-0" />
                         <span>
                           {lang === 'bn'
@@ -1995,7 +2006,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setMsgLimit((prev) => prev + 60)}
-                          className="px-4 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+                          className="px-4 py-1.5 text-xs font-medium text-[#050505] bg-[#F0F2F5] hover:bg-[#E4E6EB] rounded-full cursor-pointer"
                         >
                           {lang === 'bn' ? 'আগের মেসেজ লোড করুন' : 'Load earlier messages'}
                         </button>
@@ -2003,11 +2014,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     )}
 
                     {loadingMessages ? (
-                      <div className="py-12 text-center text-xs text-slate-500">
+                      <div className="py-12 text-center text-xs text-[#65676B]">
                         {lang === 'bn' ? 'মেসেজ লোড হচ্ছে...' : 'Loading messages...'}
                       </div>
                     ) : messages.length === 0 ? (
-                      <div className="py-12 text-center text-xs text-slate-500">
+                      <div className="py-12 text-center text-xs text-[#65676B]">
                         {lang === 'bn'
                           ? 'এই ইউজারের সাথে এখনো কোনো মেসেজ আদান-প্রদান হয়নি। নিচে লিখে বা ছবি/ভিডিও/অডিও দিয়ে কথোপকথন শুরু করুন।'
                           : 'No messages exchanged yet. Send text, photo, voice, or video below.'}
@@ -2025,7 +2036,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             onClick={() => handleSelectAdminReply(m)}
                             aria-label={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
                             title={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] text-[#65676B] hover:text-[#0084FF] hover:bg-[#EBF5FF] rounded transition-colors cursor-pointer"
                           >
                             <Reply className="w-3 h-3" />
                             <span>{lang === 'bn' ? 'রিপ্লাই' : 'Reply'}</span>
@@ -2049,7 +2060,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteMsgId(null)}
-                              className="px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                              className="px-1.5 py-0.5 text-[11px] font-medium text-[#65676B] hover:text-[#050505] cursor-pointer"
                             >
                               {lang === 'bn' ? 'বাতিল' : 'Cancel'}
                             </button>
@@ -2060,7 +2071,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             onClick={() => setConfirmDeleteMsgId(m.id)}
                             aria-label={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
                             title={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] text-[#65676B] hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>{lang === 'bn' ? 'মুছুন' : 'Delete'}</span>
@@ -2086,10 +2097,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               <div className="flex justify-end">
                                 <div className="max-w-[82%] sm:max-w-lg space-y-1 flex flex-col items-end">
                                   <div
-                                    className={`px-4 py-2.5 rounded-2xl rounded-br-sm ${
+                                    className={`px-3.5 py-2.5 rounded-[20px] rounded-br-[6px] ${
                                       m.senderRole === 'system'
-                                        ? 'bg-slate-200 text-slate-800'
-                                        : 'bg-blue-600 text-white'
+                                        ? romanticMode
+                                          ? 'bg-[#FDF2F5] text-[#2D161E]'
+                                          : 'bg-[#E4E6EB] text-[#050505]'
+                                        : romanticMode
+                                          ? 'bg-gradient-to-br from-[#E11D48] via-[#DB2777] to-[#7C3AED] text-white'
+                                          : 'bg-gradient-to-br from-[#0084FF] via-[#4F46E5] to-[#7C3AED] text-white'
                                     }`}
                                   >
                                     <MediaMessageContent
@@ -2102,7 +2117,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   <div className="flex flex-wrap items-center justify-end gap-2 px-1">
                                     {replyButton}
                                     {deleteControls}
-                                    <span className="text-[11px] text-slate-400 tabular-nums">
+                                    <span className="text-[11px] text-[#8A8D91] tabular-nums">
                                       {m.senderRole === 'system'
                                         ? `${lang === 'bn' ? 'অটো মেসেজ' : 'Auto Reply'} · `
                                         : ''}
@@ -2110,18 +2125,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                     </span>
                                   </div>
                                   {isLastSeenByClient && (
-                                    <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-blue-600">
+                                    <div
+                                      className={`flex items-center gap-1.5 px-1 text-[11px] font-medium ${
+                                        romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
+                                      }`}
+                                    >
                                       <Avatar
                                         src={selectedThread.clientPhotoURL}
                                         name={selectedThread.clientName}
                                         size="xs"
                                       />
-                                      <CheckCheck className="w-3.5 h-3.5 shrink-0" />
                                       <span>{lang === 'bn' ? 'দেখেছেন' : 'Seen'}</span>
                                     </div>
                                   )}
                                   {isLastSentPending && (
-                                    <div className="flex items-center gap-1 px-1 text-[11px] text-slate-400">
+                                    <div className="flex items-center gap-1 px-1 text-[11px] text-[#8A8D91]">
                                       <Check className="w-3 h-3 shrink-0" />
                                       <span>{lang === 'bn' ? 'পাঠানো হয়েছে' : 'Sent'}</span>
                                     </div>
@@ -2139,14 +2157,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             isHighlighted={highlightedMsgId === m.id}
                             onSwipeReply={() => handleSelectAdminReply(m)}
                           >
-                            <div className="flex items-end gap-2.5 max-w-[85%] sm:max-w-lg">
+                            <div className="flex items-end gap-2 max-w-[85%] sm:max-w-lg">
                               <Avatar
                                 src={selectedThread.clientPhotoURL}
                                 name={selectedThread.clientName}
                                 size="sm"
                               />
                               <div className="space-y-1">
-                                <div className="bg-slate-100 text-slate-900 px-4 py-2.5 rounded-2xl rounded-bl-sm">
+                                <div
+                                  className={`px-3.5 py-2.5 rounded-[20px] rounded-bl-[6px] ${
+                                    romanticMode
+                                      ? 'bg-[#FDF2F5] text-[#2D161E]'
+                                      : 'bg-[#F0F2F5] text-[#050505]'
+                                  }`}
+                                >
                                   <MediaMessageContent
                                     message={m}
                                     isOwn={false}
@@ -2155,7 +2179,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   />
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2 px-1">
-                                  <span className="text-[11px] text-slate-400 tabular-nums">
+                                  <span className="text-[11px] text-[#8A8D91] tabular-nums">
                                     {formatMessageTime(m.createdAt, lang)}
                                   </span>
                                   {replyButton}
@@ -2176,13 +2200,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   user={user}
                   threadId={selectedThread.id}
                   lang={lang}
+                  romanticMode={romanticMode}
                   enableFemaleVoiceOption={true}
                   replyingTo={replyingTo}
                   onCancelReply={() => setReplyingTo(null)}
                   placeholder={
                     lang === 'bn'
-                      ? `${selectedThread.clientName}-কে মেসেজ, নারী কণ্ঠে ভয়েস বা ছবি/ভিডিও পাঠান...`
-                      : `Send message, female voice, photo, or video to ${selectedThread.clientName}...`
+                      ? `${selectedThread.clientName}-কে মেসেজ লিখুন...`
+                      : `Message ${selectedThread.clientName}...`
                   }
                   onSendPayload={handleSendAdminPayload}
                 />
@@ -2791,18 +2816,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    setSettingsForm((prev) => ({
-                      ...DEFAULT_PAGE_SETTINGS,
-                      adminAvatarURL: prev.adminAvatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL,
-                    }))
-                  }
+                  onClick={() => {
+                    const nextIdx = (manualPresetIdx + 1) % ROMANTIC_TUMPA_PRESETS.length;
+                    setManualPresetIdx(nextIdx);
+                    setSettingsForm((prev) =>
+                      applyRomanticPreset(
+                        {
+                          ...DEFAULT_PAGE_SETTINGS,
+                          adminAvatarURL:
+                            prev.adminAvatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL,
+                          aiPersonaNotes:
+                            prev.aiPersonaNotes || DEFAULT_AI_PERSONA_NOTES,
+                        },
+                        nextIdx,
+                      ),
+                    );
+                  }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl cursor-pointer shrink-0"
                 >
                   <span>
                     {lang === 'bn'
-                      ? 'টুম্পা রোমান্টিক প্রিসেট সেট করুন'
-                      : 'Apply Romantic Tumpa Preset'}
+                      ? `রোমান্টিক প্রিসেট বদলান (${manualPresetIdx + 1}/${ROMANTIC_TUMPA_PRESETS.length})`
+                      : `Cycle Romantic Preset (${manualPresetIdx + 1}/${ROMANTIC_TUMPA_PRESETS.length})`}
                   </span>
                 </button>
                 <button
@@ -2813,6 +2848,70 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <Camera className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'প্রোফাইল ছবি বদলান' : 'Change Photo'}</span>
                 </button>
+              </div>
+            </div>
+
+            {/* Romantic Mode + Auto Romantic Preset Rotation Controls */}
+            <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xs font-bold text-[#2D161E]">
+                    {lang === 'bn'
+                      ? 'রোমান্টিক মোড ও অটো রোমান্টিক প্রিসেট'
+                      : 'Romantic Mode & Auto-Rotating Romantic Presets'}
+                  </h2>
+                  <p className="text-[11px] text-[#6D3B4B] mt-0.5">
+                    {lang === 'bn'
+                      ? `শুধু রোমান্টিক প্রিসেটগুলো স্বয়ংক্রিয়ভাবে পরিবর্তিত হবে — বর্তমান: ${
+                          ROMANTIC_TUMPA_PRESETS[
+                            activeRomanticPresetIndex % ROMANTIC_TUMPA_PRESETS.length
+                          ]?.labelBn
+                        } (${(activeRomanticPresetIndex % ROMANTIC_TUMPA_PRESETS.length) + 1}/${ROMANTIC_TUMPA_PRESETS.length})`
+                      : `Strictly romantic presets rotate automatically — Active: ${
+                          ROMANTIC_TUMPA_PRESETS[
+                            activeRomanticPresetIndex % ROMANTIC_TUMPA_PRESETS.length
+                          ]?.labelEn
+                        }`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onToggleRomanticMode?.(!romanticMode)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors cursor-pointer ${
+                      romanticMode
+                        ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white border-transparent'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {romanticMode
+                      ? lang === 'bn'
+                        ? 'রোমান্টিক মোড: চালু (ON)'
+                        : 'Romantic Mode: ON'
+                      : lang === 'bn'
+                        ? 'রোমান্টিক মোড: বন্ধ (OFF)'
+                        : 'Romantic Mode: OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleAutoRotateRomanticPreset?.(!autoRotateRomanticPreset)
+                    }
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors cursor-pointer ${
+                      autoRotateRomanticPreset
+                        ? 'bg-emerald-600 text-white border-transparent'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {autoRotateRomanticPreset
+                      ? lang === 'bn'
+                        ? 'অটো প্রিসেট: চালু'
+                        : 'Auto Presets: ON'
+                      : lang === 'bn'
+                        ? 'অটো প্রিসেট: বন্ধ'
+                        : 'Auto Presets: OFF'}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -2930,80 +3029,46 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-3">
+              <div className="p-4 rounded-2xl border border-[#0084FF]/20 bg-[#EBF5FF]/55 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-xs font-bold text-slate-900">
+                    <h2 className="text-xs font-bold text-[#050505]">
                       {lang === 'bn'
                         ? 'AI অটো-চ্যাট রেসপন্ডার (টুম্পা খাতুন)'
                         : 'Auto-Chat Persona (Tumpa Khatun)'}
                     </h2>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
+                    <p className="text-[11px] text-[#65676B] mt-0.5">
                       {lang === 'bn'
-                        ? 'চালু থাকলে ক্লায়েন্ট মেসেজ দিলেই মানবিক ভঙ্গিতে সব পড়ে উত্তর দেবে ও খোঁজ-খবর নেবে।'
-                        : 'Automatically chats warmly with clients using natural replies without exposing automation.'}
+                        ? 'অটো-রিপ্লাই সর্বদা সুরক্ষিত ও চালু রাখা আছে — প্রথম ৩টি মেসেজে ১৫ সেকেন্ড ও পরের মেসেজগুলোতে ৩০ সেকেন্ড পর মানবিকভাবে উত্তর দেবে।'
+                        : 'Auto-reply is permanently protected ON — replies naturally at 15s for messages 1–3 and 30s afterward.'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSettingsForm((prev) => {
-                        const nextEnabled = prev.aiEnabled === false;
-                        return {
-                          ...prev,
-                          aiEnabled: nextEnabled,
-                          aiMode: nextEnabled
-                            ? prev.aiMode === 'off' || !prev.aiMode
-                              ? 'always'
-                              : prev.aiMode
-                            : 'off',
-                        };
-                      })
-                    }
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                      settingsForm.aiEnabled !== false && settingsForm.aiMode !== 'off'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-slate-200 text-slate-700 border-slate-300'
-                    }`}
-                  >
-                    {settingsForm.aiEnabled !== false && settingsForm.aiMode !== 'off'
-                      ? lang === 'bn'
-                        ? 'চালু (ON)'
-                        : 'ON'
-                      : lang === 'bn'
-                        ? 'বন্ধ (OFF)'
-                        : 'OFF'}
-                  </button>
+                  <span className="px-3 py-1.5 text-xs font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 shrink-0">
+                    {lang === 'bn' ? 'সুরক্ষিত: সর্বদা চালু (ON)' : 'Protected: Always ON'}
+                  </span>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#050505] mb-1.5">
                     {lang === 'bn' ? 'কখন উত্তর দেবে' : 'Response Mode'}
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {(
                       [
                         {
                           value: 'always',
-                          bn: 'সবসময় চালু (সব ক্লায়েন্টে)',
-                          en: 'Always Active',
+                          bn: 'সবসময় চালু (সব ক্লায়েন্টে — সুপারিশকৃত)',
+                          en: 'Always Active (Recommended)',
                         },
                         {
                           value: 'offline_only',
                           bn: 'শুধু আপনি অফলাইনে থাকলে',
                           en: 'Only When Offline',
                         },
-                        {
-                          value: 'off',
-                          bn: 'বন্ধ রাখুন',
-                          en: 'Turn Off',
-                        },
                       ] as Array<{ value: AiChatMode; bn: string; en: string }>
                     ).map((opt) => {
                       const activeMode: AiChatMode =
-                        settingsForm.aiEnabled === false
-                          ? 'off'
-                          : settingsForm.aiMode || 'always';
+                        settingsForm.aiMode === 'offline_only' ? 'offline_only' : 'always';
                       return (
                         <button
                           key={opt.value}
@@ -3011,14 +3076,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           onClick={() =>
                             setSettingsForm((prev) => ({
                               ...prev,
-                              aiEnabled: opt.value !== 'off',
+                              aiEnabled: true,
                               aiMode: opt.value,
                             }))
                           }
                           className={`px-3 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
                             activeMode === opt.value
-                              ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                              ? 'bg-[#0084FF] text-white border-[#0084FF]'
+                              : 'bg-white text-[#050505] border-slate-200 hover:bg-slate-50'
                           }`}
                         >
                           {lang === 'bn' ? opt.bn : opt.en}

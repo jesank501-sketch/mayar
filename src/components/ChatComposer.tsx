@@ -49,6 +49,7 @@ interface ChatComposerProps {
   threadId: string;
   lang: Language;
   placeholder: string;
+  romanticMode?: boolean;
   enableFemaleVoiceOption?: boolean;
   replyingTo?: ReplyTarget | null;
   onCancelReply?: () => void;
@@ -107,6 +108,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   threadId,
   lang,
   placeholder,
+  romanticMode = true,
   enableFemaleVoiceOption = false,
   replyingTo = null,
   onCancelReply,
@@ -183,6 +185,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       }, 40);
     }
   }, [replyingTo]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(128, Math.max(44, el.scrollHeight))}px`;
+  }, [draft, placeholder, isRecording]);
 
   useEffect(() => {
     return () => {
@@ -1082,9 +1091,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   return (
     <>
-      <div className="px-3 pt-2.5 pb-24 sm:px-4 sm:pt-3 sm:pb-8 border-t border-slate-200 bg-white shrink-0 space-y-2 shadow-[0_-6px_20px_rgba(15,23,42,0.06)] relative z-20">
+      <div
+        className={`px-2.5 pt-1.5 pb-safe sm:px-4 sm:py-2.5 border-t bg-white shrink-0 space-y-1.5 relative z-20 ${
+          romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'
+        }`}
+      >
         {errorMsg && (
-          <div className="flex items-center justify-between gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+          <div className="flex items-center justify-between gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2">
             <span className="leading-snug">{errorMsg}</span>
             <button
               type="button"
@@ -1097,23 +1110,35 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         )}
 
         {uploadingLabel && (
-          <div className="text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2">
+          <div
+            className={`text-xs font-medium rounded-2xl px-3.5 py-2 ${
+              romanticMode ? 'text-[#BE123C] bg-rose-50' : 'text-[#0084FF] bg-[#EBF5FF]'
+            }`}
+          >
             {uploadingLabel}
           </div>
         )}
 
         {replyingTo && (
-          <div className="flex items-center justify-between gap-2.5 pl-3 pr-2 py-2 bg-slate-50 border border-slate-200 border-l-4 border-l-blue-600 rounded-xl">
+          <div
+            className={`flex items-center justify-between gap-2.5 pl-3.5 pr-2 py-2 rounded-2xl ${
+              romanticMode ? 'bg-[#FDF2F5]' : 'bg-[#F0F2F5]'
+            }`}
+          >
             <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 truncate">
+              <p
+                className={`flex items-center gap-1.5 text-[11px] font-semibold truncate ${
+                  romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
+                }`}
+              >
                 <Reply className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
                   {lang === 'bn'
-                    ? `${replyingTo.senderName}-এর মেসেজে রিপ্লাই দিচ্ছেন`
+                    ? `${replyingTo.senderName}-এর মেসেজে রিপ্লাই`
                     : `Replying to ${replyingTo.senderName}`}
                 </span>
               </p>
-              <p className="text-xs text-slate-600 truncate mt-0.5">
+              <p className="text-xs text-[#65676B] truncate mt-0.5">
                 {replyingTo.text.trim()
                   ? replyingTo.text
                   : replyingTo.messageType === 'image'
@@ -1133,7 +1158,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={onCancelReply}
               aria-label={lang === 'bn' ? 'রিপ্লাই বাতিল করুন' : 'Cancel reply'}
-              className="min-w-[34px] min-h-[34px] rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer shrink-0"
+              className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#65676B] hover:text-[#050505] hover:bg-white/80 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1142,7 +1167,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
         {/* Strict 20-Second Stay Sponsored Link Gate Banner */}
         {isGateBlocking && sponsoredGate && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2">
             <div className="flex items-center gap-2 min-w-0">
               {visitState.active ? (
                 <Clock className="w-4 h-4 text-amber-700 shrink-0" />
@@ -1167,7 +1192,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         : `${sponsoredGate.messagesSentInCycle}/${sponsoredGate.messagesBeforeLink} messages reached — open the link below and stay ${minStaySeconds}s to continue.`}
               </span>
             </div>
-            <span className="text-[11px] font-mono text-amber-800 bg-white/80 border border-amber-200 px-2 py-0.5 rounded-md truncate max-w-[180px]">
+            <span className="text-[11px] font-mono text-amber-800 bg-white/90 border border-amber-200 px-2 py-0.5 rounded-lg truncate max-w-[180px]">
               {visitState.active && minStaySeconds > 0
                 ? `${staySecondsDone}/${minStaySeconds}s`
                 : formatLinkDomain(sponsoredGate.linkUrl)}
@@ -1175,19 +1200,25 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           </div>
         )}
 
-        {/* Locked Raised Image, Voice & Media Action Menu Row (above input row so Netlify never hides it & text box never squishes) */}
+        {/* Messenger Action Row (Hidden Scrollbar) */}
         {!isRecording && (
-          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => picVideoInputRef.current?.click()}
                 disabled={Boolean(uploadingLabel)}
                 title={lang === 'bn' ? 'ছবি পাঠান' : 'Send Photo'}
                 aria-label={lang === 'bn' ? 'ছবি পাঠান' : 'Send Photo'}
-                className="min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 active:scale-95 transition-colors cursor-pointer shrink-0"
+                className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
+                  romanticMode
+                    ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
+                    : 'text-[#050505] bg-[#F0F2F5] hover:bg-[#E4E6EB]'
+                }`}
               >
-                <ImageIcon className="w-4 h-4 text-blue-600 shrink-0" />
+                <ImageIcon
+                  className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
+                />
                 <span>{lang === 'bn' ? 'ছবি' : 'Photo'}</span>
               </button>
 
@@ -1201,9 +1232,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     : 'Send Video from Gallery (up to 200 MB)'
                 }
                 aria-label={lang === 'bn' ? 'ভিডিও পাঠান' : 'Send Video'}
-                className="min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 active:scale-95 transition-colors cursor-pointer shrink-0"
+                className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
+                  romanticMode
+                    ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
+                    : 'text-[#050505] bg-[#F0F2F5] hover:bg-[#E4E6EB]'
+                }`}
               >
-                <Film className="w-4 h-4 text-blue-600 shrink-0" />
+                <Film
+                  className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
+                />
                 <span>{lang === 'bn' ? 'ভিডিও' : 'Video'}</span>
               </button>
 
@@ -1221,9 +1258,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     ? 'ফাইল থেকে ডাউনলোড করা ভিডিও পাঠান'
                     : 'Send Video from File Manager'
                 }
-                className="min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 active:scale-95 transition-colors cursor-pointer shrink-0"
+                className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
+                  romanticMode
+                    ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
+                    : 'text-[#050505] bg-[#F0F2F5] hover:bg-[#E4E6EB]'
+                }`}
               >
-                <FolderOpen className="w-4 h-4 text-blue-600 shrink-0" />
+                <FolderOpen
+                  className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
+                />
                 <span>{lang === 'bn' ? 'ফাইল' : 'File'}</span>
               </button>
 
@@ -1241,9 +1284,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     ? 'ভিডিও প্লেয়ার চালু করুন'
                     : 'Open Video Player'
                 }
-                className="min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 active:scale-95 transition-colors cursor-pointer shrink-0"
+                className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 transition-colors cursor-pointer shrink-0 ${
+                  romanticMode
+                    ? 'text-[#BE123C] bg-rose-50 hover:bg-rose-100'
+                    : 'text-[#0084FF] bg-[#EBF5FF] hover:bg-[#DCEEFF]'
+                }`}
               >
-                <PlayCircle className="w-4 h-4 text-blue-600 shrink-0" />
+                <PlayCircle
+                  className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
+                />
                 <span>{lang === 'bn' ? 'প্লেয়ার' : 'Player'}</span>
               </button>
 
@@ -1253,9 +1302,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 disabled={Boolean(uploadingLabel)}
                 title={lang === 'bn' ? 'ভয়েস রেকর্ড করে পাঠান' : 'Record Voice Note'}
                 aria-label={lang === 'bn' ? 'ভয়েস রেকর্ড করুন' : 'Record Voice Note'}
-                className="min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 active:scale-95 transition-colors cursor-pointer shrink-0"
+                className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
+                  romanticMode
+                    ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
+                    : 'text-[#050505] bg-[#F0F2F5] hover:bg-[#E4E6EB]'
+                }`}
               >
-                <Mic className="w-4 h-4 text-blue-600 shrink-0" />
+                <Mic
+                  className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
+                />
                 <span>{lang === 'bn' ? 'ভয়েস' : 'Voice'}</span>
               </button>
 
@@ -1265,9 +1320,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 disabled={Boolean(uploadingLabel)}
                 title={lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Upload Audio File'}
                 aria-label={lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Upload Audio File'}
-                className="min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 active:scale-95 transition-colors cursor-pointer shrink-0"
+                className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
+                  romanticMode
+                    ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
+                    : 'text-[#050505] bg-[#F0F2F5] hover:bg-[#E4E6EB]'
+                }`}
               >
-                <FileAudio className="w-4 h-4 text-slate-600 shrink-0" />
+                <FileAudio
+                  className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#8E5668]' : 'text-[#65676B]'}`}
+                />
                 <span>{lang === 'bn' ? 'অডিও' : 'Audio'}</span>
               </button>
 
@@ -1277,10 +1338,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 disabled={Boolean(uploadingLabel)}
                 title={lang === 'bn' ? 'মিডিয়া লিংক শেয়ার করুন' : 'Share Media Link'}
                 aria-label={lang === 'bn' ? 'মিডিয়া লিংক শেয়ার করুন' : 'Share Media Link'}
-                className={`min-h-[40px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                   showLinkInput
-                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                    : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700'
+                    ? romanticMode
+                      ? 'bg-rose-50 text-[#BE123C]'
+                      : 'bg-[#EBF5FF] text-[#0084FF]'
+                    : romanticMode
+                      ? 'bg-[#FDF2F5] text-[#2D161E] hover:bg-rose-100/80'
+                      : 'bg-[#F0F2F5] text-[#050505] hover:bg-[#E4E6EB]'
                 }`}
               >
                 <Link2 className="w-4 h-4 shrink-0" />
@@ -1292,10 +1357,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button
                 type="button"
                 onClick={() => setFemaleVoiceEnabled((prev) => !prev)}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                   femaleVoiceEnabled
-                    ? 'bg-blue-50 text-blue-700 border-blue-200'
-                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                    ? romanticMode
+                      ? 'bg-rose-50 text-[#BE123C]'
+                      : 'bg-[#EBF5FF] text-[#0084FF]'
+                    : 'bg-[#F0F2F5] text-[#65676B]'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -1316,14 +1383,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         {showLinkInput && (
           <form
             onSubmit={handleSendLink}
-            className="flex flex-wrap items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+            className={`flex flex-wrap items-center gap-2 p-2.5 rounded-2xl ${
+              romanticMode ? 'bg-[#FDF2F5]' : 'bg-[#F0F2F5]'
+            }`}
           >
-            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-0.5 shrink-0">
+            <div className="flex items-center gap-1 bg-white rounded-xl p-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setLinkType('image')}
-                className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
-                  linkType === 'image' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-lg cursor-pointer ${
+                  linkType === 'image'
+                    ? romanticMode
+                      ? 'bg-[#E11D48] text-white'
+                      : 'bg-[#0084FF] text-white'
+                    : 'text-[#65676B]'
                 }`}
               >
                 {lang === 'bn' ? 'ছবি' : 'Photo'}
@@ -1331,8 +1404,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button
                 type="button"
                 onClick={() => setLinkType('video')}
-                className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
-                  linkType === 'video' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-lg cursor-pointer ${
+                  linkType === 'video'
+                    ? romanticMode
+                      ? 'bg-[#E11D48] text-white'
+                      : 'bg-[#0084FF] text-white'
+                    : 'text-[#65676B]'
                 }`}
               >
                 {lang === 'bn' ? 'ভিডিও' : 'Video'}
@@ -1340,8 +1417,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button
                 type="button"
                 onClick={() => setLinkType('audio')}
-                className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
-                  linkType === 'audio' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-lg cursor-pointer ${
+                  linkType === 'audio'
+                    ? romanticMode
+                      ? 'bg-[#E11D48] text-white'
+                      : 'bg-[#0084FF] text-white'
+                    : 'text-[#65676B]'
                 }`}
               >
                 {lang === 'bn' ? 'অডিও' : 'Audio'}
@@ -1354,20 +1435,26 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               value={linkUrl}
               onChange={(e) => setLinkUrl(e.target.value)}
               placeholder="https://..."
-              className="flex-1 min-w-[160px] min-h-[40px] px-3 py-1.5 text-base sm:text-xs bg-white border border-slate-200 rounded-lg focus:border-blue-500 focus:outline-none"
+              className={`flex-1 min-w-[160px] min-h-[40px] px-3 py-1.5 text-base sm:text-xs bg-white border border-[#E4E6EB] rounded-xl focus:outline-none ${
+                romanticMode ? 'focus:border-[#E11D48]' : 'focus:border-[#0084FF]'
+              }`}
             />
 
             <button
               type="submit"
               disabled={sending}
-              className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer shrink-0"
+              className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-white rounded-xl cursor-pointer shrink-0 ${
+                romanticMode
+                  ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] hover:opacity-95'
+                  : 'bg-[#0084FF] hover:bg-[#0073E6]'
+              }`}
             >
               {lang === 'bn' ? 'শেয়ার' : 'Share'}
             </button>
             <button
               type="button"
               onClick={() => setShowLinkInput(false)}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:text-slate-700 cursor-pointer"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#65676B] hover:text-[#050505] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1404,7 +1491,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         />
 
         {isRecording ? (
-          <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-red-50 border border-red-200 rounded-xl">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-red-50 border border-red-200 rounded-2xl">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-red-700 min-w-0">
               <Mic className="w-4 h-4 shrink-0" />
               <span className="truncate">
@@ -1420,14 +1507,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button
                 type="button"
                 onClick={() => stopVoiceRecording(true)}
-                className="min-h-[44px] px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer"
+                className="min-h-[44px] px-3 py-2 text-xs font-medium text-[#050505] bg-white border border-slate-200 hover:bg-slate-50 rounded-full cursor-pointer"
               >
                 {lang === 'bn' ? 'বাতিল' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={() => stopVoiceRecording(false)}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-full cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 <span>{lang === 'bn' ? 'পাঠান' : 'Send'}</span>
@@ -1451,7 +1538,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   }
                 }}
                 placeholder={placeholder}
-                className="w-full min-h-[46px] resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 max-h-32"
+                className={`w-full min-h-[44px] max-h-32 resize-none overflow-y-auto rounded-[22px] border border-transparent px-4 py-2.5 text-base sm:text-sm leading-snug focus:bg-white focus:outline-none focus:ring-2 ${
+                  romanticMode
+                    ? 'bg-[#FDF2F5] text-[#2D161E] placeholder:text-[#8E5668] focus:border-[#E11D48]/40 focus:ring-[#E11D48]/15'
+                    : 'bg-[#F0F2F5] text-[#050505] placeholder:text-[#65676B] focus:border-[#0084FF]/40 focus:ring-[#0084FF]/15'
+                }`}
               />
             </div>
 
@@ -1468,7 +1559,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 aria-label={
                   lang === 'bn' ? 'নারী কণ্ঠে পাঠান' : 'Send as female voice'
                 }
-                className="min-h-[46px] min-w-[46px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-blue-700 text-xs font-semibold transition-colors shrink-0 cursor-pointer"
+                className={`min-h-[44px] min-w-[44px] px-3 inline-flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                  romanticMode
+                    ? 'bg-rose-50 hover:bg-rose-100 text-[#BE123C]'
+                    : 'bg-[#EBF5FF] hover:bg-[#DCEEFF] text-[#0084FF]'
+                }`}
               >
                 <Volume2 className="w-4 h-4" />
                 <span className="hidden lg:inline">
@@ -1486,7 +1581,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 aria-label={
                   lang === 'bn' ? 'স্পন্সরড লিংক ওপেন করুন' : 'Open Sponsored Link'
                 }
-                className="min-h-[46px] px-4 inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold transition-colors shrink-0 cursor-pointer shadow-xs active:scale-95"
+                className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold transition-colors shrink-0 cursor-pointer shadow-xs active:scale-95"
               >
                 <ExternalLink className="w-4 h-4 shrink-0" />
                 <span className="whitespace-nowrap">
@@ -1504,7 +1599,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="submit"
                 disabled={!draft.trim() || sending || Boolean(uploadingLabel)}
                 aria-label={lang === 'bn' ? 'পাঠান' : 'Send'}
-                className="min-h-[46px] min-w-[46px] px-4 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-medium transition-colors shrink-0 cursor-pointer active:scale-95"
+                className={`min-h-[44px] min-w-[44px] px-3.5 sm:px-4 inline-flex items-center justify-center gap-1.5 rounded-full text-white text-sm font-semibold transition-all shrink-0 cursor-pointer active:scale-95 disabled:bg-[#E4E6EB] disabled:text-[#BCC0C4] disabled:from-transparent disabled:via-transparent disabled:to-transparent ${
+                  romanticMode
+                    ? 'bg-gradient-to-r from-[#E11D48] via-[#DB2777] to-[#7C3AED] hover:opacity-95'
+                    : 'bg-[#0084FF] hover:bg-[#0073E6]'
+                }`}
               >
                 <Send className="w-4 h-4" />
                 <span className="hidden sm:inline">{lang === 'bn' ? 'পাঠান' : 'Send'}</span>

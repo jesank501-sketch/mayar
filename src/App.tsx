@@ -17,10 +17,12 @@ import {
 } from './services/chatService';
 import {
   AdminPresence,
+  applyRomanticPreset,
   DEFAULT_PAGE_SETTINGS,
   DEFAULT_SPONSORED_LINKS_CONFIG,
   Language,
   PublicPageSettings,
+  ROMANTIC_TUMPA_PRESETS,
   SponsoredLinksConfig,
 } from './types';
 import {
@@ -36,6 +38,20 @@ import { ClientChatView } from './components/ClientChatView';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
+const ROMANTIC_MODE_STORAGE_KEY = 'bartaconnect_romantic_mode';
+const AUTO_ROMANTIC_PRESET_STORAGE_KEY = 'bartaconnect_auto_romantic_preset';
+
+function readStoredBoolean(key: string, fallback: boolean): boolean {
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === 'false') return false;
+    if (val === 'true') return true;
+  } catch {
+    // Ignore storage errors
+  }
+  return fallback;
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [clientPhotoURL, setClientPhotoURL] = useState('');
@@ -45,6 +61,15 @@ export default function App() {
   const [adminPreviewClient, setAdminPreviewClient] = useState(false);
 
   const [settings, setSettings] = useState<PublicPageSettings>(DEFAULT_PAGE_SETTINGS);
+  const [romanticMode, setRomanticMode] = useState<boolean>(() =>
+    readStoredBoolean(ROMANTIC_MODE_STORAGE_KEY, true),
+  );
+  const [autoRotateRomanticPreset, setAutoRotateRomanticPreset] = useState<boolean>(() =>
+    readStoredBoolean(AUTO_ROMANTIC_PRESET_STORAGE_KEY, true),
+  );
+  const [romanticSlot, setRomanticSlot] = useState<number>(
+    () => Math.floor(Date.now() / 90_000) % ROMANTIC_TUMPA_PRESETS.length,
+  );
   const [linksConfig, setLinksConfig] = useState<SponsoredLinksConfig>(
     DEFAULT_SPONSORED_LINKS_CONFIG,
   );
@@ -60,6 +85,38 @@ export default function App() {
     email: string;
     meta: PhoneDemoMeta;
   } | null>(null);
+
+  const handleToggleRomanticMode = (next: boolean) => {
+    setRomanticMode(next);
+    try {
+      window.localStorage.setItem(ROMANTIC_MODE_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleToggleAutoRotateRomanticPreset = (next: boolean) => {
+    setAutoRotateRomanticPreset(next);
+    try {
+      window.localStorage.setItem(AUTO_ROMANTIC_PRESET_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  // Automatically rotate strictly through romantic presets when Romantic Mode + Auto Rotate are active
+  useEffect(() => {
+    if (!romanticMode || !autoRotateRomanticPreset) return;
+    const id = window.setInterval(() => {
+      setRomanticSlot((prev) => (prev + 1) % ROMANTIC_TUMPA_PRESETS.length);
+    }, 90_000);
+    return () => window.clearInterval(id);
+  }, [romanticMode, autoRotateRomanticPreset]);
+
+  const effectiveSettings = useMemo(() => {
+    if (!romanticMode || !autoRotateRomanticPreset) return settings;
+    return applyRomanticPreset(settings, romanticSlot);
+  }, [settings, romanticMode, autoRotateRomanticPreset, romanticSlot]);
 
   // Subscribe to public page settings
   useEffect(() => {
@@ -81,16 +138,8 @@ export default function App() {
               data.offlineAutoReply || DEFAULT_PAGE_SETTINGS.offlineAutoReply,
             adminAvatarURL:
               data.adminAvatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL,
-            aiEnabled:
-              typeof data.aiEnabled === 'boolean'
-                ? data.aiEnabled
-                : DEFAULT_PAGE_SETTINGS.aiEnabled,
-            aiMode:
-              data.aiMode === 'always' ||
-              data.aiMode === 'offline_only' ||
-              data.aiMode === 'off'
-                ? data.aiMode
-                : DEFAULT_PAGE_SETTINGS.aiMode,
+            aiEnabled: true,
+            aiMode: data.aiMode === 'offline_only' ? 'offline_only' : 'always',
             aiPersonaNotes:
               typeof data.aiPersonaNotes === 'string'
                 ? data.aiPersonaNotes
@@ -403,9 +452,17 @@ export default function App() {
     return (
       <>
         <OfflineIndicator lang={lang} />
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div
+          className={`min-h-screen flex items-center justify-center p-6 ${
+            romanticMode ? 'bg-[#FFF9FA]' : 'bg-slate-50'
+          }`}
+        >
           <div className="text-center space-y-2">
-            <div className="w-8 h-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin mx-auto" />
+            <div
+              className={`w-8 h-8 rounded-full border-2 border-t-transparent animate-spin mx-auto ${
+                romanticMode ? 'border-[#E11D48]' : 'border-blue-600'
+              }`}
+            />
             <p className="text-sm font-medium text-slate-600">
               {lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}
             </p>
@@ -427,6 +484,11 @@ export default function App() {
             adminPresence={adminPresence}
             adminOnline={adminOnline}
             lang={lang}
+            romanticMode={romanticMode}
+            autoRotateRomanticPreset={autoRotateRomanticPreset}
+            activeRomanticPresetIndex={romanticSlot}
+            onToggleRomanticMode={handleToggleRomanticMode}
+            onToggleAutoRotateRomanticPreset={handleToggleAutoRotateRomanticPreset}
             onToggleLang={handleToggleLang}
             onSignOut={() => void handleSignOut()}
             onEnterClientPreview={() => setAdminPreviewClient(true)}
@@ -440,13 +502,14 @@ export default function App() {
         <OfflineIndicator lang={lang} />
         <ClientChatView
           user={user}
-          clientPhotoURL={isAdmin ? settings.adminAvatarURL : clientPhotoURL}
+          clientPhotoURL={isAdmin ? effectiveSettings.adminAvatarURL : clientPhotoURL}
           onClientPhotoUpdated={setClientPhotoURL}
-          settings={settings}
+          settings={effectiveSettings}
           linksConfig={linksConfig}
           adminOnline={adminOnline}
           adminPresence={adminPresence}
           lang={lang}
+          romanticMode={romanticMode}
           onToggleLang={handleToggleLang}
           onSignOut={() => void handleSignOut()}
           isAdminPreview={isAdmin && adminPreviewClient}
@@ -460,10 +523,11 @@ export default function App() {
     <>
       <OfflineIndicator lang={lang} />
       <LandingView
-        settings={settings}
+        settings={effectiveSettings}
         adminOnline={adminOnline}
         adminPresence={adminPresence}
         lang={lang}
+        romanticMode={romanticMode}
         onToggleLang={handleToggleLang}
         onOpenChatPopup={() => {
           setAuthError(null);
@@ -479,10 +543,11 @@ export default function App() {
         onClearError={() => setAuthError(null)}
         isSigningIn={isSigningIn}
         authError={authError}
-        settings={settings}
+        settings={effectiveSettings}
         adminOnline={adminOnline}
         adminPresence={adminPresence}
         lang={lang}
+        romanticMode={romanticMode}
       />
     </>
   );

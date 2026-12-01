@@ -64,7 +64,7 @@ const VoiceNotePlayer: React.FC<{ url: string; isOwn: boolean }> = ({ url, isOwn
   return (
     <div
       className={`flex items-center gap-2.5 rounded-2xl px-2.5 py-2 w-full min-w-[205px] max-w-[260px] sm:max-w-[280px] ${
-        isOwn ? 'bg-blue-700/70' : 'bg-white border border-slate-200'
+        isOwn ? 'bg-white/15' : 'bg-white border border-slate-200/80'
       }`}
     >
       <audio
@@ -92,8 +92,8 @@ const VoiceNotePlayer: React.FC<{ url: string; isOwn: boolean }> = ({ url, isOwn
         aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
         className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer ${
           isOwn
-            ? 'bg-white text-blue-700 hover:bg-blue-50'
-            : 'bg-blue-600 text-white hover:bg-blue-700'
+            ? 'bg-white text-[#0084FF] hover:bg-blue-50'
+            : 'bg-[#0084FF] text-white hover:bg-[#0073E6]'
         }`}
       >
         {isPlaying ? (
@@ -107,12 +107,12 @@ const VoiceNotePlayer: React.FC<{ url: string; isOwn: boolean }> = ({ url, isOwn
         <div className="relative h-5 flex items-center">
           <div
             className={`w-full h-1.5 rounded-full overflow-hidden ${
-              isOwn ? 'bg-blue-900/50' : 'bg-slate-200'
+              isOwn ? 'bg-white/25' : 'bg-[#E4E6EB]'
             }`}
           >
             <div
               className={`h-full rounded-full transition-[width] duration-75 ${
-                isOwn ? 'bg-white' : 'bg-blue-600'
+                isOwn ? 'bg-white' : 'bg-[#0084FF]'
               }`}
               style={{ width: `${progressPercent}%` }}
             />
@@ -131,7 +131,7 @@ const VoiceNotePlayer: React.FC<{ url: string; isOwn: boolean }> = ({ url, isOwn
 
         <div
           className={`flex items-center justify-between text-[11px] font-mono-tabular ${
-            isOwn ? 'text-blue-100' : 'text-slate-500'
+            isOwn ? 'text-white/90' : 'text-[#65676B]'
           }`}
         >
           <span>{formatAudioSeconds(currentTime)}</span>
@@ -174,15 +174,15 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
           type="button"
           data-no-swipe="true"
           onClick={() => onJumpToMessage?.(message.replyToMessageId!)}
-          className={`w-full text-left rounded-xl px-2.5 py-1.5 border-l-2 transition-colors cursor-pointer ${
+          className={`w-full text-left rounded-xl px-3 py-1.5 transition-colors cursor-pointer ${
             isOwn
-              ? 'bg-blue-700/60 hover:bg-blue-700/80 border-blue-200 text-blue-50'
-              : 'bg-white/90 hover:bg-white border-blue-500 text-slate-700'
+              ? 'bg-black/15 hover:bg-black/25 text-white'
+              : 'bg-white/90 hover:bg-white text-[#050505] shadow-2xs'
           }`}
         >
           <span
             className={`flex items-center gap-1 text-[11px] font-semibold truncate ${
-              isOwn ? 'text-blue-100' : 'text-blue-700'
+              isOwn ? 'text-white/90' : 'text-[#0084FF]'
             }`}
           >
             <Reply className="w-3 h-3 shrink-0" />
@@ -190,7 +190,7 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
           </span>
           <span
             className={`block text-xs truncate mt-0.5 ${
-              isOwn ? 'text-blue-100/90' : 'text-slate-600'
+              isOwn ? 'text-white/85' : 'text-[#65676B]'
             }`}
           >
             {formatQuotedPreview(message, lang)}
@@ -203,12 +203,12 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="relative block overflow-hidden rounded-xl bg-slate-200/60 w-full max-w-[260px] sm:max-w-[320px]"
+          className="relative block overflow-hidden rounded-2xl bg-slate-200/60 w-full max-w-[260px] sm:max-w-[320px]"
         >
           {!imgLoaded && (
             <div
               aria-hidden="true"
-              className="w-[220px] sm:w-[260px] h-40 bg-slate-200/80 animate-pulse rounded-xl"
+              className="w-[220px] sm:w-[260px] h-40 bg-slate-200/80 animate-pulse rounded-2xl"
             />
           )}
           <img
@@ -225,7 +225,7 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
               setImgLoaded(false);
               setImgError(true);
             }}
-            className={`w-full max-h-72 object-cover rounded-xl transition-opacity duration-200 ${
+            className={`w-full max-h-72 object-cover rounded-2xl transition-opacity duration-200 ${
               imgLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0 h-full'
             }`}
           />
@@ -236,8 +236,8 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
         <div
           className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-xs ${
             isOwn
-              ? 'bg-rose-700/70 text-rose-50'
-              : 'bg-slate-100 border border-slate-200 text-slate-700'
+              ? 'bg-black/20 text-white'
+              : 'bg-white border border-slate-200 text-[#050505]'
           }`}
         >
           <span className="inline-flex items-center gap-1.5 min-w-0">

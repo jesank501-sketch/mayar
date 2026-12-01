@@ -191,7 +191,7 @@ export const SwipeableMessageRow: React.FC<SwipeableMessageRowProps> = ({
       onTouchCancel={finishGesture}
       onMouseDown={handleMouseDown}
       className={`relative select-text touch-pan-y rounded-2xl transition-colors duration-500 ${
-        isHighlighted ? 'bg-blue-100/75 ring-2 ring-blue-400/70' : ''
+        isHighlighted ? 'bg-[#EBF5FF] ring-2 ring-[#0084FF]/50' : ''
       }`}
     >
       {/* Messenger Swipe-to-Reply Icon Indicator */}
@@ -202,8 +202,8 @@ export const SwipeableMessageRow: React.FC<SwipeableMessageRowProps> = ({
             isOwn ? 'right-1' : 'left-1'
           } ${
             thresholdReady
-              ? 'bg-blue-600 text-white scale-110'
-              : 'bg-slate-200 text-slate-600 scale-95'
+              ? 'bg-[#0084FF] text-white scale-110'
+              : 'bg-[#E4E6EB] text-[#65676B] scale-95'
           }`}
           style={{ opacity: progress }}
         >

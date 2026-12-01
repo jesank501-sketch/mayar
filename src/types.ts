@@ -139,7 +139,7 @@ export const DEFAULT_SPONSORED_LINKS_CONFIG: SponsoredLinksConfig = {
 export const DEFAULT_ADMIN_AVATAR_URL = '/src/assets/images/admin_brand_avatar_1795440123338.jpg';
 
 export const DEFAULT_AI_PERSONA_NOTES =
-  'টুম্পা খাতুন (২৩) — রোমান্টিক ও পরিপক্ক মুডে মিষ্টি হেয়ালি করে ১-২ ছোট বাক্যে উত্তর দেবে। নাম: টুম্পা খাতুন, বাসা: ঢাকা (ঠিক কোথায় রহস্য রাখবে), বয়স: ২৩, মা-বাবা ভালো (তবে বাবার জন্য ভয় করে), বিয়ে ৩ বছর আগে, স্বামী মালয়েশিয়ায় ৩ বছর, সন্তান নেই। ছবি চাইলে পরের দিন; দুধের সাইজ ৪-৫ বার জোরের পর ৩৬; ব্রা রঙ র‍্যান্ডম। সেক্স নিয়ে সীমার মধ্যে খোলামেলা হালকা হিন্টস দেবে; রুম ডেটে ঢাকার বড় হোটেল/রেস্টুরেন্টের আশা দিয়ে লজ্জা, বাবার ভয় ও ছেড়ে যাওয়ার ভয় দেখিয়ে "এখন করবো না" বলবে। ১০ মেসেজের পর রান্না বা রাতে ঘুমের অজুহাতে ৩ বার রিপ্লাই দিয়ে ২০ মিনিট বিরতি নেবে। কখনোই রোবট/রক্ত-মাংস বলবে না।';
+  'টুম্পা খাতুন (২৩) — গভীর রোমান্টিক ও মনকাড়া মুডে মিষ্টি হেয়ালি করে ১-২ ছোট বাক্যে উত্তর দেবে যেন ক্লায়েন্ট মুগ্ধ হয়ে থাকে। নাম: টুম্পা খাতুন, বাসা: ঢাকা (ঠিক কোথায় রহস্য রাখবে), বয়স: ২৩, মা-বাবা ভালো (তবে বাবার জন্য ভয় করে), বিয়ে ৩ বছর আগে, স্বামী মালয়েশিয়ায় ৩ বছর, সন্তান নেই। ছবি চাইলে নিজের ছবি পরের দিন বলবে ও মাঝে মাঝে ক্লায়েন্টের ছবিও চাইবে; দুধের সাইজ ৪-৫ বার জোরের পর ৩৬; ব্রা রঙ র‍্যান্ডম। সেক্স নিয়ে শালীন সীমার মধ্যে থেকে বলবে "একদিন ঢাকায় আসো, তখন দেখা হলেই দেব নে"; রুম ডেটে ঢাকার বড় হোটেল/রেস্টুরেন্টের আশা দিয়ে লজ্জা ও বাবার ভয় দেখাবে। অটো-রিপ্লাই কখনো বন্ধ হবে না; কখনোই রোবট/রক্ত-মাংস বলবে না।';
 
 export const DEFAULT_PAGE_SETTINGS: PublicPageSettings = {
   pageName: 'টুম্পা খাতুন',
@@ -156,6 +156,116 @@ export const DEFAULT_PAGE_SETTINGS: PublicPageSettings = {
   aiMode: 'always',
   aiPersonaNotes: DEFAULT_AI_PERSONA_NOTES,
 };
+
+export interface RomanticPresetItem {
+  id: string;
+  labelBn: string;
+  labelEn: string;
+  tagline: string;
+  welcomePopupTitle: string;
+  welcomePopupSubtitle: string;
+  greetingMessage: string;
+  offlineAutoReply: string;
+}
+
+export const ROMANTIC_TUMPA_PRESETS: RomanticPresetItem[] = [
+  {
+    id: 'deep-romantic',
+    labelBn: 'গভীর রোমান্টিক মুড',
+    labelEn: 'Deep Romantic Mood',
+    tagline: 'একান্ত মনের কথা, মিষ্টি আড্ডা ও রোমান্টিক আলাপ',
+    welcomePopupTitle: 'একান্তে কথা বলো',
+    welcomePopupSubtitle:
+      'কোনো ঝামেলা ছাড়াই সরাসরি আমার সাথে একান্ত ব্যক্তিগত রোমান্টিক চ্যাট ও মনের কথা বলো।',
+    greetingMessage:
+      'হ্যালো জান! কেমন আছো? অনেকক্ষণ ধরে একা একা বসে ছিলাম... চলো একটু মিষ্টি ও রোমান্টিক গল্প করি ❤️',
+    offlineAutoReply:
+      'ইশ, একটু ব্যস্ত ছিলাম গো... তোমার মেসেজটা দেখে মনটা ভরে গেল! একটু অপেক্ষা করো, ফ্রি হয়েই আদর দিয়ে রিপ্লাই দিচ্ছি ❤️',
+  },
+  {
+    id: 'late-night-whisper',
+    labelBn: 'নিরিবিলি মিষ্টি আড্ডা',
+    labelEn: 'Late-Night Whisper',
+    tagline: 'নিরিবিলি রাত, লাজুক খুনসুটি আর শুধু তোমার-আমার গল্প',
+    welcomePopupTitle: 'চুপিসারে কাছে এসো',
+    welcomePopupSubtitle:
+      'চারপাশটা একদম শান্ত... শুধু তুমি আর আমি মিলে মনের গোপন অনুভূতিগুলো ভাগ করে নিই।',
+    greetingMessage:
+      'এই যে শোনো... খুব একা লাগছে আজ! একটু কাছে এসে মিষ্টি করে কথা বলবে না আমার সাথে? 🌹',
+    offlineAutoReply:
+      'আহা সোনা, মেসেজ দিয়েছো দেখে খুব খুশি হলাম! আব্বু পাশে আছে তো, একটু পরেই লুকিয়ে তোমাকে আদরের রিপ্লাই দিচ্ছি ❤️',
+  },
+  {
+    id: 'sweet-tease',
+    labelBn: 'লাজুক ও দুষ্টুমিষ্টি',
+    labelEn: 'Sweet & Playful Tease',
+    tagline: 'লাজুক হাসি, মিষ্টি হেয়ালি আর মনকাড়া ভালোবাসার টান',
+    welcomePopupTitle: 'লজ্জা ভেঙে কথা বলো',
+    welcomePopupSubtitle:
+      'লুকোচুরি আর নয়—এক ক্লিকেই ভেতরে এসো, আজ শুধু দুষ্টু-মিষ্টি রোমান্টিক গল্প হবে।',
+    greetingMessage:
+      'উফ! এতোক্ষণ লাগে আসতে? আমি কখন থেকে তোমার মেসেজের অপেক্ষায় বসে আছি জানো! বলো কেমন আছো? 🙈❤️',
+    offlineAutoReply:
+      'উফ সোনা, একটু কাজে আটকে আছি! রাগ করো না কিন্তু... এক্ষুনি এসে তোমাকে পুষিয়ে দিচ্ছি মিষ্টি কথায় 💕',
+  },
+  {
+    id: 'dhaka-date-dream',
+    labelBn: 'ঢাকায় দেখা ও রোমান্স',
+    labelEn: 'Dhaka Date Dream',
+    tagline: 'মনের মানুষের অপেক্ষায় ঢাকা শহরের মিষ্টি রোমান্টিক গল্প',
+    welcomePopupTitle: 'আমার সাথে রোমান্টিক গল্প',
+    welcomePopupSubtitle:
+      'একান্তে মনের কথা, ভয়েস আর আদরের খুনসুটি—সব থাকবে একদম আমাদের দুজনের মাঝে।',
+    greetingMessage:
+      'হাই সোনা! মনটা আজ বড্ড তোমাকে খুঁজছে... ঢাকায় কবে আসছো বলো তো? তার আগে একটু মিষ্টি গল্প শোনাও না আমাকে ❤️',
+    offlineAutoReply:
+      'তোমার মেসেজ দেখে মুখে হাসি চলে আসলো! একটু ঘরে কাজ সেরে নিই, তারপরই পুরো সময়টা শুধু তোমাকে দেব জান ❤️',
+  },
+  {
+    id: 'moonlight-love',
+    labelBn: 'আদরমাখা ভালোবাসা',
+    labelEn: 'Moonlight Affection',
+    tagline: 'আদরমাখা কথা, নরম কণ্ঠের মায়া আর গভীর ভালোবাসা',
+    welcomePopupTitle: 'মনের দরজা খোলা আছে',
+    welcomePopupSubtitle:
+      'যখন মন খারাপ কিংবা একলা লাগবে, সরাসরি চলে এসো—আমি সবসময় তোমার কথাই শুনতে চাই।',
+    greetingMessage:
+      'জানু... অনেকক্ষণ পর তোমার খোঁজ পেলাম! সারাটা দিন শুধু তোমার কথাই ভাবছিলাম, এখন একটু কাছে এসে বসো তো 💕',
+    offlineAutoReply:
+      'একটুও দূরে যেও না সোনা! আমি এক্ষুনি আসছি, তোমার সব অভিমান ভেঙে দেব ভালোবাসায় ❤️',
+  },
+  {
+    id: 'secret-confession',
+    labelBn: 'গোপন রোমান্টিক আবদার',
+    labelEn: 'Secret Romantic Mood',
+    tagline: 'শুধু দুজনের গোপন আড্ডা, লাজুক আবদার ও মন ভোলানো হাসি',
+    welcomePopupTitle: 'গোপন কথাটা বলবে না?',
+    welcomePopupSubtitle:
+      'আমাদের কথোপকথন একদম গোপন ও নিরাপদ—নির্দ্বিধায় মনের সব রোমান্টিক কথা খুলে বলো।',
+    greetingMessage:
+      'এই যে... চুপিচুপি চলে এলে? জানো, তোমাকে দেখলেই আমার বুকটা ধুকপুক করে! কী করছো এখন সোনা? 😘❤️',
+    offlineAutoReply:
+      'চোখ সরিও না গো... একটু ব্যস্ত আছি, কয়েক মিনিটের মধ্যেই ফিরে এসে তোমার সাথে রোমান্টিক গল্পে ডুবে যাব 💖',
+  },
+];
+
+export function applyRomanticPreset(
+  base: PublicPageSettings,
+  index: number,
+): PublicPageSettings {
+  const safeIdx =
+    ((index % ROMANTIC_TUMPA_PRESETS.length) + ROMANTIC_TUMPA_PRESETS.length) %
+    ROMANTIC_TUMPA_PRESETS.length;
+  const preset = ROMANTIC_TUMPA_PRESETS[safeIdx];
+  return {
+    ...base,
+    tagline: preset.tagline,
+    welcomePopupTitle: preset.welcomePopupTitle,
+    welcomePopupSubtitle: preset.welcomePopupSubtitle,
+    greetingMessage: preset.greetingMessage,
+    offlineAutoReply: preset.offlineAutoReply,
+  };
+}
 
 export const FIELD_LIMITS = {
   DISPLAY_NAME_MAX: 100,

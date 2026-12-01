@@ -1035,7 +1035,7 @@ export async function savePublicSettings(
   const path = 'settings/public';
   const ref = doc(db, 'settings', 'public');
   const resolvedMode: AiChatMode =
-    settings.aiMode === 'offline_only' || settings.aiMode === 'off' ? settings.aiMode : 'always';
+    settings.aiMode === 'offline_only' ? 'offline_only' : 'always';
   const payload = {
     pageName: clampText(settings.pageName, FIELD_LIMITS.PAGE_NAME_MAX, DEFAULT_PAGE_SETTINGS.pageName),
     tagline: clampText(settings.tagline, FIELD_LIMITS.TAGLINE_MAX, DEFAULT_PAGE_SETTINGS.tagline),
@@ -1062,7 +1062,7 @@ export async function savePublicSettings(
     adminAvatarURL: isSafeAvatarUrl(settings.adminAvatarURL)
       ? settings.adminAvatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL
       : DEFAULT_PAGE_SETTINGS.adminAvatarURL,
-    aiEnabled: settings.aiEnabled !== false,
+    aiEnabled: true,
     aiMode: resolvedMode,
     aiPersonaNotes: clampText(
       settings.aiPersonaNotes ?? DEFAULT_AI_PERSONA_NOTES,

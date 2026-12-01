@@ -33,7 +33,7 @@
 }
 
 .pb-safe {
-  padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.375rem, min(env(safe-area-inset-bottom, 0px), 0.75rem));
 }
 
 .pt-safe {
@@ -41,7 +41,16 @@
 }
 
 .bottom-safe {
-  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  bottom: max(1.25rem, min(env(safe-area-inset-bottom, 0px), 1.75rem));
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

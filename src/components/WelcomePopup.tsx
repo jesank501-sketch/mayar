@@ -35,6 +35,7 @@ interface WelcomePopupProps {
   adminOnline: boolean;
   adminPresence: AdminPresence | null;
   lang: Language;
+  romanticMode?: boolean;
 }
 
 type AuthTabMode = 'register' | 'login';
@@ -52,6 +53,7 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
   adminOnline,
   adminPresence,
   lang,
+  romanticMode = true,
 }) => {
   const [authTab, setAuthTab] = useState<AuthTabMode>('register');
   const [name, setName] = useState('');
@@ -167,28 +169,43 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
       aria-modal="true"
       aria-labelledby="welcome-popup-title"
     >
-      <div className="relative w-full max-w-md bg-white border border-rose-100 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92dvh] overflow-y-auto">
-        <div className="sm:hidden pt-2.5 pb-1 bg-gradient-to-r from-rose-600 to-pink-600 flex justify-center">
+      <div
+        className={`relative w-full max-w-md bg-white border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92dvh] overflow-y-auto ${
+          romanticMode ? 'border-rose-200/80' : 'border-slate-200/80'
+        }`}
+      >
+        <div
+          className={`sm:hidden pt-2.5 pb-1 bg-gradient-to-r flex justify-center ${
+            romanticMode
+              ? 'from-[#E11D48] via-[#DB2777] to-[#7C3AED]'
+              : 'from-[#0084FF] to-[#4F46E5]'
+          }`}
+        >
           <span className="w-10 h-1 rounded-full bg-white/40" aria-hidden="true" />
         </div>
         {/* Messenger-style header bar */}
-        <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white">
+        <div
+          className={`flex items-center justify-between gap-4 px-5 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-r text-white ${
+            romanticMode
+              ? 'from-[#E11D48] via-[#DB2777] to-[#7C3AED]'
+              : 'from-[#0084FF] to-[#4F46E5]'
+          }`}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <Avatar
               src={settings.adminAvatarURL}
               name={settings.pageName}
               size="md"
+              online={showOnline}
               className="border-white/30"
             />
             <div className="min-w-0">
-              <p className="text-sm font-semibold truncate">{settings.pageName}</p>
-              <p className="text-xs text-rose-100 truncate flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                    showOnline ? 'bg-emerald-300' : 'bg-slate-300'
-                  }`}
-                />
+              <p className="text-sm font-bold truncate">{settings.pageName}</p>
+              <p
+                className={`text-xs truncate flex items-center gap-1.5 ${
+                  romanticMode ? 'text-rose-100' : 'text-blue-100'
+                }`}
+              >
                 <span className="truncate">{statusText}</span>
               </p>
             </div>
@@ -197,7 +214,7 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
             type="button"
             onClick={onClose}
             aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close popup'}
-            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-rose-100 hover:text-white hover:bg-rose-700/80 transition-colors cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/15 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -206,37 +223,79 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
         {/* Body */}
         <div className="p-5 sm:p-6 pb-safe space-y-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-medium text-rose-700 mb-1">
-              <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
-              <span>{lang === 'bn' ? 'একান্ত রোমান্টিক চ্যাট' : 'Private Romantic Chat'}</span>
+            <div
+              className={`flex items-center gap-2 text-xs font-semibold mb-1 ${
+                romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
+              }`}
+            >
+              <Heart
+                className={`w-3.5 h-3.5 ${
+                  romanticMode ? 'fill-[#E11D48] text-[#E11D48]' : 'fill-[#0084FF] text-[#0084FF]'
+                }`}
+              />
+              <span>
+                {romanticMode
+                  ? lang === 'bn'
+                    ? 'একান্ত রোমান্টিক মেসেঞ্জার'
+                    : 'Private Romantic Messenger'
+                  : lang === 'bn'
+                    ? 'একান্ত মেসেঞ্জার চ্যাট'
+                    : 'Private Messenger Chat'}
+              </span>
             </div>
             <h2
               id="welcome-popup-title"
-              className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight"
+              className={`text-lg sm:text-xl font-bold tracking-tight ${
+                romanticMode ? 'text-[#2D161E]' : 'text-[#050505]'
+              }`}
             >
               {title}
             </h2>
-            <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">{subtitle}</p>
+            <p
+              className={`mt-1 text-xs sm:text-sm leading-relaxed ${
+                romanticMode ? 'text-[#6D3B4B]' : 'text-[#65676B]'
+              }`}
+            >
+              {subtitle}
+            </p>
           </div>
 
           {/* Preview incoming bubble */}
           <div className="flex items-end gap-2.5">
-            <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" />
-            <div className="bg-rose-50/80 border border-rose-100 text-slate-800 text-xs sm:text-sm leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-bl-sm max-w-[88%]">
+            <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" online={showOnline} />
+            <div
+              className={`text-xs sm:text-sm leading-relaxed px-3.5 py-2.5 rounded-[18px] rounded-bl-[4px] max-w-[88%] ${
+                romanticMode
+                  ? 'bg-[#FDF2F5] text-[#2D161E]'
+                  : 'bg-[#F0F2F5] text-[#050505]'
+              }`}
+            >
               {greeting}
             </div>
           </div>
 
           {/* Demo Mode: Mobile Number + Name + Address + Password (No OTP needed) */}
-          <div className="rounded-xl border border-rose-100 bg-rose-50/35 p-3.5 space-y-3">
-            <div className="grid grid-cols-2 gap-1 p-1 bg-rose-100/70 rounded-lg">
+          <div
+            className={`rounded-2xl border p-3.5 space-y-3 ${
+              romanticMode
+                ? 'border-rose-100 bg-[#FFF5F7]'
+                : 'border-[#E4E6EB] bg-[#F7F8FA]'
+            }`}
+          >
+            <div
+              className={`grid grid-cols-2 gap-1 p-1 rounded-xl ${
+                romanticMode ? 'bg-rose-100/70' : 'bg-[#E4E6EB]/70'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => handleSwitchTab('register')}
-                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                   authTab === 'register'
-                    ? 'bg-white text-rose-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? romanticMode
+                      ? 'bg-white text-[#E11D48] shadow-xs'
+                      : 'bg-white text-[#0084FF] shadow-xs'
+                    : 'text-[#65676B] hover:text-[#050505]'
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5 shrink-0" />
@@ -245,10 +304,12 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
               <button
                 type="button"
                 onClick={() => handleSwitchTab('login')}
-                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                   authTab === 'login'
-                    ? 'bg-white text-rose-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? romanticMode
+                      ? 'bg-white text-[#E11D48] shadow-xs'
+                      : 'bg-white text-[#0084FF] shadow-xs'
+                    : 'text-[#65676B] hover:text-[#050505]'
                 }`}
               >
                 <LogIn className="w-3.5 h-3.5 shrink-0" />
@@ -400,7 +461,11 @@ export const WelcomePopup: React.FC<WelcomePopupProps> = ({
               <button
                 type="submit"
                 disabled={isSigningIn}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 disabled:opacity-60 rounded-xl transition-transform active:scale-[0.98] cursor-pointer"
+                className={`w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r hover:opacity-95 disabled:opacity-60 rounded-xl transition-transform active:scale-[0.98] cursor-pointer shadow-sm ${
+                  romanticMode
+                    ? 'from-[#E11D48] via-[#DB2777] to-[#7C3AED]'
+                    : 'from-[#0084FF] to-[#4F46E5]'
+                }`}
               >
                 <span>
                   {isSigningIn

@@ -1,8 +1,12 @@
+import { collectGeminiApiKeys } from '../shared/tumpaAi.ts';
+
 export async function GET(): Promise<Response> {
+  const keys = collectGeminiApiKeys(process.env);
   return new Response(
     JSON.stringify({
       ok: true,
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      aiConfigured: keys.length > 0,
+      keyCount: keys.length,
     }),
     {
       status: 200,

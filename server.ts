@@ -12,6 +12,7 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   checkAdminDocWithToken as checkAdminDocWithTokenShared,
   type ChatTurnInput,
+  collectGeminiApiKeys,
   type FirebaseAppletConfig,
   generateTumpaChatReply,
   isAllowedClientCaller,
@@ -291,7 +292,7 @@ const UNIFIED_VOICE_STYLE =
   'Single consistent young woman speaker, steady natural pitch, calm warm tone, even conversational pace, identical vocal identity across every reply';
 
 function getGeminiClient(apiVersion: 'v1beta' | 'v1' = 'v1beta'): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = collectGeminiApiKeys(process.env)[0];
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
@@ -549,7 +550,8 @@ async function startServer(): Promise<void> {
   app.disable('x-powered-by');
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()) });
+    const keys = collectGeminiApiKeys(process.env);
+    res.json({ ok: true, aiConfigured: keys.length > 0, keyCount: keys.length });
   });
 
   const CHUNK_ROOT = path.resolve(UPLOAD_ROOT, '_chunks');
@@ -924,6 +926,7 @@ async function startServer(): Promise<void> {
           customPersonaNotes?: unknown;
           replyStage?: unknown;
           knownDays?: unknown;
+          diagnostic?: unknown;
           messages?: ChatTurnInput[];
         };
 
@@ -959,8 +962,8 @@ async function startServer(): Promise<void> {
           return;
         }
 
-        const apiKey = process.env.GEMINI_API_KEY?.trim() ?? '';
-        if (!apiKey) {
+        const apiKeys = collectGeminiApiKeys(process.env);
+        if (apiKeys.length === 0) {
           res.status(500).json({ error: 'AI service key is not configured on the server.' });
           return;
         }
@@ -970,14 +973,17 @@ async function startServer(): Promise<void> {
             ? Math.max(0, Math.min(3650, Math.floor(body.knownDays)))
             : 0;
 
+        const isDiagnostic = body?.diagnostic === true;
+
         const replyText = await generateTumpaChatReply({
-          apiKey,
+          apiKeys,
           clientName: typeof body?.clientName === 'string' ? body.clientName : '',
           customPersonaNotes:
             typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
           replyStage: parseTumpaReplyStage(body?.replyStage),
           knownDays,
           turns: normalizedTurns,
+          allowFallbackOnTransientFailure: !isDiagnostic,
         });
 
         res.json({ replyText });

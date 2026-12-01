@@ -4,6 +4,7 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   checkAdminDocWithToken,
   type ChatTurnInput,
+  collectGeminiApiKeys,
   type FirebaseAppletConfig,
   generateTumpaChatReply,
   isAllowedClientCaller,
@@ -65,6 +66,7 @@ export async function POST(req: Request): Promise<Response> {
       customPersonaNotes?: unknown;
       replyStage?: unknown;
       knownDays?: unknown;
+      diagnostic?: unknown;
       messages?: ChatTurnInput[];
     } | null;
 
@@ -97,8 +99,8 @@ export async function POST(req: Request): Promise<Response> {
       return jsonResponse(400, { error: 'Latest message must come from client' });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? '';
-    if (!apiKey) {
+    const apiKeys = collectGeminiApiKeys(process.env);
+    if (apiKeys.length === 0) {
       return jsonResponse(500, {
         error:
           'Vercel-এ GEMINI_API_KEY সেট করা নেই। Project Settings > Environment Variables-এ GEMINI_API_KEY যোগ করে Redeploy করুন।',
@@ -110,14 +112,17 @@ export async function POST(req: Request): Promise<Response> {
         ? Math.max(0, Math.min(3650, Math.floor(body.knownDays)))
         : 0;
 
+    const isDiagnostic = body?.diagnostic === true;
+
     const replyText = await generateTumpaChatReply({
-      apiKey,
+      apiKeys,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
       replyStage: parseTumpaReplyStage(body?.replyStage),
       knownDays,
       turns: normalizedTurns,
+      allowFallbackOnTransientFailure: !isDiagnostic,
     });
 
     return jsonResponse(200, { replyText });

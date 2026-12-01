@@ -1,8 +1,8 @@
+import { collectGeminiApiKeys } from '../../shared/tumpaAi.ts';
+
 interface CloudflareHealthContext {
   request: Request;
-  env?: {
-    GEMINI_API_KEY?: string;
-  };
+  env?: Record<string, unknown>;
 }
 
 const JSON_HEADERS = {
@@ -17,11 +17,12 @@ export async function onRequestOptions(): Promise<Response> {
 }
 
 export async function onRequestGet(context: CloudflareHealthContext): Promise<Response> {
-  const apiKey = context.env?.GEMINI_API_KEY?.trim() ?? '';
+  const keys = collectGeminiApiKeys(context.env);
   return new Response(
     JSON.stringify({
       ok: true,
-      aiConfigured: Boolean(apiKey),
+      aiConfigured: keys.length > 0,
+      keyCount: keys.length,
     }),
     {
       status: 200,

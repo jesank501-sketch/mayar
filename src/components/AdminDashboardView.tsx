@@ -302,6 +302,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         clientName: user.displayName || 'Test',
         customPersonaNotes: settingsForm.aiPersonaNotes,
         replyStage: 'active',
+        diagnostic: true,
         messages: [{ role: 'client', text: 'হ্যালো, কেমন আছো?', messageType: 'text' }],
       });
       const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);

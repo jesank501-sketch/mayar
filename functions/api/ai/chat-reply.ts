@@ -2,6 +2,7 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   checkAdminDocWithToken,
   type ChatTurnInput,
+  collectGeminiApiKeys,
   type FirebaseAppletConfig,
   generateTumpaChatReply,
   isAllowedClientCaller,
@@ -14,9 +15,7 @@ import {
 
 interface CloudflareAiReplyContext {
   request: Request;
-  env?: {
-    GEMINI_API_KEY?: string;
-  };
+  env?: Record<string, unknown>;
 }
 
 // Public Firebase client configuration (mirrors firebase-applet-config.json without node:fs for Cloudflare Workers)
@@ -60,6 +59,7 @@ export async function onRequestPost(context: CloudflareAiReplyContext): Promise<
       customPersonaNotes?: unknown;
       replyStage?: unknown;
       knownDays?: unknown;
+      diagnostic?: unknown;
       messages?: ChatTurnInput[];
     } | null;
 
@@ -92,8 +92,8 @@ export async function onRequestPost(context: CloudflareAiReplyContext): Promise<
       return jsonResponse(400, { error: 'Latest message must come from client' });
     }
 
-    const apiKey = context.env?.GEMINI_API_KEY?.trim() ?? '';
-    if (!apiKey) {
+    const apiKeys = collectGeminiApiKeys(context.env);
+    if (apiKeys.length === 0) {
       return jsonResponse(500, {
         error:
           'Cloudflare Pages-এ GEMINI_API_KEY সেট করা নেই। Settings > Environment variables-এ Production-এ GEMINI_API_KEY যোগ করে নতুন করে Deploy করুন।',
@@ -105,14 +105,17 @@ export async function onRequestPost(context: CloudflareAiReplyContext): Promise<
         ? Math.max(0, Math.min(3650, Math.floor(body.knownDays)))
         : 0;
 
+    const isDiagnostic = body?.diagnostic === true;
+
     const replyText = await generateTumpaChatReply({
-      apiKey,
+      apiKeys,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
       replyStage: parseTumpaReplyStage(body?.replyStage),
       knownDays,
       turns: normalizedTurns,
+      allowFallbackOnTransientFailure: !isDiagnostic,
     });
 
     return jsonResponse(200, { replyText });

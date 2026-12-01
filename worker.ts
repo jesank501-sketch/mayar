@@ -11,9 +11,15 @@ interface WorkerAssetsBinding {
   fetch(request: Request): Promise<Response>;
 }
 
-export interface CloudflareWorkerEnv {
+export interface CloudflareWorkerEnv extends Record<string, unknown> {
   ASSETS?: WorkerAssetsBinding;
   GEMINI_API_KEY?: string;
+  GEMINI_API_KEYS?: string;
+  GEMINI_API_KEY_1?: string;
+  GEMINI_API_KEY_2?: string;
+  GEMINI_API_KEY_3?: string;
+  GEMINI_API_KEY_4?: string;
+  GEMINI_API_KEY_5?: string;
 }
 
 const CORS_JSON_HEADERS = {

@@ -578,10 +578,20 @@ export async function requestAiPersonaReply(params: {
   customPersonaNotes?: string;
   replyStage?: TumpaReplyStage;
   knownDays?: number;
+  diagnostic?: boolean;
   signal?: AbortSignal;
 }): Promise<AiPersonaReplyResult> {
-  const { user, threadId, clientName, messages, customPersonaNotes, replyStage, knownDays, signal } =
-    params;
+  const {
+    user,
+    threadId,
+    clientName,
+    messages,
+    customPersonaNotes,
+    replyStage,
+    knownDays,
+    diagnostic,
+    signal,
+  } = params;
   if (signal?.aborted) {
     return { replyText: null, aborted: true };
   }
@@ -611,6 +621,7 @@ export async function requestAiPersonaReply(params: {
     ...(typeof knownDays === 'number' && Number.isFinite(knownDays)
       ? { knownDays: Math.max(0, Math.floor(knownDays)) }
       : {}),
+    ...(diagnostic ? { diagnostic: true } : {}),
     messages: messages.slice(-14),
   });
 

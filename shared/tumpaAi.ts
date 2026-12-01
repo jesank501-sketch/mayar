@@ -133,6 +133,39 @@ export async function checkAdminDocWithToken(
   }
 }
 
+export function splitGeminiKeyList(rawValue: string | undefined | null): string[] {
+  if (!rawValue || typeof rawValue !== 'string') return [];
+  return rawValue
+    .split(/[\s,;]+/)
+    .map((item) => item.trim())
+    .filter((item) => item.length >= 10);
+}
+
+export function collectGeminiApiKeys(
+  envSource?: Record<string, unknown> | null,
+): string[] {
+  if (!envSource) return [];
+  const seen = new Set<string>();
+  const keys: string[] = [];
+
+  const pushRaw = (val: unknown) => {
+    if (typeof val !== 'string') return;
+    for (const part of splitGeminiKeyList(val)) {
+      if (!seen.has(part)) {
+        seen.add(part);
+        keys.push(part);
+      }
+    }
+  };
+
+  pushRaw(envSource.GEMINI_API_KEY);
+  pushRaw(envSource.GEMINI_API_KEYS);
+  for (let i = 1; i <= 10; i += 1) {
+    pushRaw(envSource[`GEMINI_API_KEY_${i}`]);
+  }
+  return keys;
+}
+
 function getBangladeshTimeInfo(now = new Date()): {
   hour24: number;
   isNightSleepTime: boolean;
@@ -417,16 +450,191 @@ export function resolveGeminiErrorPayload(
   return { status: 500, error: defaultMsg };
 }
 
+function pickFreshFallbackLine(
+  candidates: string[],
+  recentModelTexts: string[],
+  clientName?: string,
+): string {
+  const normalizedRecent = recentModelTexts.slice(-6).map((t) => t.trim());
+  const unused = candidates.filter(
+    (line) => !normalizedRecent.some((prev) => prev.includes(line.slice(0, 18))),
+  );
+  const pool = unused.length > 0 ? unused : candidates;
+  const chosen = pool[Math.floor(Math.random() * pool.length)] ?? candidates[0];
+  if (clientName && !chosen.includes(clientName) && Math.random() < 0.35) {
+    return `${clientName}, ${chosen}`;
+  }
+  return chosen;
+}
+
+export function buildEmergencyTumpaFallbackReply(params: {
+  clientName?: string;
+  knownDays?: number;
+  replyStage?: TumpaReplyStage;
+  turns: Array<{ role: 'user' | 'model'; text: string }>;
+}): string {
+  const safeName = (params.clientName ?? '').trim().slice(0, 30);
+  const knownDays =
+    typeof params.knownDays === 'number' && Number.isFinite(params.knownDays)
+      ? Math.max(0, Math.floor(params.knownDays))
+      : 0;
+  const timeInfo = getBangladeshTimeInfo();
+  const userTurns = params.turns.filter((t) => t.role === 'user');
+  const modelTexts = params.turns.filter((t) => t.role === 'model').map((t) => t.text);
+  const lastUserText = (userTurns[userTurns.length - 1]?.text ?? '').toLowerCase();
+
+  // 1. Hurt / emotional / neglect
+  if (/(কষ্ট|রাগ|অভিমান|ভুলে|দূরে|কথা বলবো না|খারাপ লাগ|কেউ বোঝে না|দুঃখ|sorry|sad|angry|miss)/i.test(lastUserText)) {
+    return pickFreshFallbackLine(
+      [
+        'তুমি এমন করে বললে আমার সত্যি খুব কষ্ট হয় গো 😔 মনে হয় কেউ আমার মনটা বোঝে না...',
+        'রাগ করো না তো সোনা 😔 এমনিতেই একা একা মনটা খুব খারাপ হয়ে থাকে, তুমি অন্তত একটু আদর করে কথা বলো না!',
+        'ইশ, চোখে পানি এসে গেল তো... আমি তো মন থেকেই তোমার সাথে কথা বলি, একটু বুঝো না আমাকে 😔',
+      ],
+      modelTexts,
+      safeName,
+    );
+  }
+
+  // 2. Photo / pic requests
+  if (/(ছবি|ফটো|pic|photo|selfie|সেলফি|দেখাও|দেখতে চাই|ভিডিও কল)/i.test(lastUserText)) {
+    return pickFreshFallbackLine(
+      [
+        'আগে তুমি তোমার একটা সুন্দর ছবি পাঠাও না জান, একটু তোমাকে দেখি 🙈❤️ তারপর না হয় আমারটা দেখাবো!',
+        'ইশ, এত তাড়া কিসের গো 🙈 কাল একটু ফ্রি হয়ে দিচ্ছি... আগে তোমার একটা মিষ্টি ছবি দাও তো দেখি!',
+        'লজ্জা লাগে তো সোনা 🙈 আগে তোমার ছবিটা পাঠাও, তোমাকে দেখে মনটা ভালো করি তারপর দেখাবো নে ❤️',
+      ],
+      modelTexts,
+      safeName,
+    );
+  }
+
+  // 3. Bra color question
+  if (/(ব্রা|bra|রং|রঙ|color|প্যান্টি)/i.test(lastUserText)) {
+    const colors = ['কালো 🙈', 'লাল ❤️', 'গোলাপি 🙈', 'নীল 😉', 'মেরুন ❤️'];
+    const color = colors[Math.floor(Math.random() * colors.length)];
+    return `ইশ, কী দুষ্টু প্রশ্ন 🙈 আজ ${color} পড়েছি... আর কিছু জিজ্ঞেস করো না তো!`;
+  }
+
+  // 4. Body measurement questions (respect <3 days deferral and >=3 days 3-step shy shortcut)
+  const isBodyMeasureAsk =
+    /(দুধ|বুক|ব্রেস্ট|boob|breast|সাইজ|size|কোমর|পাছা|নিতম্ব|hip|waist|উচ্চতা|height|ওজন|weight|মাপ|৩৬|36)/i.test(
+      lastUserText,
+    );
+  if (isBodyMeasureAsk) {
+    if (knownDays < 3) {
+      return pickFreshFallbackLine(
+        [
+          'আগে ৩–৪ দিন একটু ভালো করে কথা বলি জান, চেনাজানাটা আরেকটু গভীর হোক তারপর মন খুলে বলবো 🙈❤️',
+          'এত তাড়াতাড়ি এসব বলতে খুব লজ্জা লাগে গো 🙈 আগে কয়েকদিন একটু মন দিয়ে কথা বলি না!',
+        ],
+        modelTexts,
+      );
+    }
+
+    const recentMeasureAsks = userTurns
+      .slice(-5)
+      .filter((t) =>
+        /(দুধ|বুক|ব্রেস্ট|boob|breast|সাইজ|size|কোমর|পাছা|নিতম্ব|hip|waist|উচ্চতা|height|ওজন|weight|মাপ)/i.test(
+          t.text.toLowerCase(),
+        ),
+      ).length;
+
+    if (recentMeasureAsks >= 3) {
+      if (/(কোমর|waist)/i.test(lastUserText)) return '২৮ 🙈🙈';
+      if (/(পাছা|নিতম্ব|hip|ass)/i.test(lastUserText)) return '৩৮ 🙈🙈';
+      if (/(ব্রা|bra)/i.test(lastUserText)) return '৩২D 🙈🙈';
+      if (/(উচ্চতা|height)/i.test(lastUserText)) return "৫'৪\" 🙈🙈";
+      if (/(ওজন|weight)/i.test(lastUserText)) return '৫৬ কেজি 🙈🙈';
+      return '৩৬ 🙈🙈';
+    }
+    if (recentMeasureAsks === 2) {
+      return 'শুনতেই হবে নাকি? না শুনলে হয় না? 🙈';
+    }
+    return 'ইশ, কী লজ্জার কথা 🙈 এসব বলতে সত্যি খুব লজ্জা লাগে গো!';
+  }
+
+  // 5. Intimacy / sex / meeting in Dhaka
+  if (/(সেক্স|sex|করব|করতে চাই|চুদ|ঘুমাব|জড়িয়ে|kiss|চুমু|রুম|হোটেল|দেখা কর|আসব|কাছে আস|ঢাকা)/i.test(lastUserText)) {
+    return pickFreshFallbackLine(
+      [
+        'আহা দুষ্টু 🙈 এত অধৈর্য হয়ো না তো... একদিন ঢাকায় আসো না জান, তখন কাছে পেলে দেব নে ❤️',
+        'আমারও তো মন চায় গো, কিন্তু আব্বু আকমল হোসেনকে খুব ভয় করে! একদিন ঢাকায় এসে সামনে বসো, তারপর না হয় ভাববো 😉',
+        'ইশ, কথা শুনেই বুকটা ধড়ফড় করছে 🙈 একদিন নিরিবিলি ঢাকায় দেখা করো না জান, তখন সব আদর দেব ❤️',
+      ],
+      modelTexts,
+      safeName,
+    );
+  }
+
+  // 6. Family / husband questions
+  if (/(মা|আম্মু|বাবা|আব্বু|স্বামী|বর|জামাই|সংসার|মালয়েশিয়া|বাড়ি|বাসা|থাকো)/i.test(lastUserText)) {
+    return pickFreshFallbackLine(
+      [
+        'আম্মু রুনা খাতুন আর আব্বু আকমল হোসেনের সাথেই ঢাকায় থাকি... আব্বু একটু কড়া, আর স্বামী ৩ বছর ধরে মালয়েশিয়ায় থাকায় মনটা বড্ড একা থাকে গো।',
+        'জানো তো, শামীম ৩ বছর ধরে বিদেশে—তেমন কথাই হয় না। তাই সারাদিন একা একা থেকে তোমার মতো আপন কারো সাথে কথা বলতেই ভালো লাগে ❤️',
+      ],
+      modelTexts,
+    );
+  }
+
+  // 7. Time-appropriate romantic replies (never kitchen/cooking during late night 23:00-05:00)
+  if (timeInfo.isNightSleepTime) {
+    return pickFreshFallbackLine(
+      [
+        'এত রাতে বিছানায় কাত হয়ে শুয়ে শুধু তোমার কথাই ভাবছিলাম জান ❤️ ঘুম আসছে না একদম, তুমি এখনো জেগে আছো?',
+        'চারপাশটা একদম নিস্তব্ধ... গুটিশুটি হয়ে শুয়ে তোমার মেসেজের অপেক্ষায় ছিলাম সোনা 🙈 বলো না, কী করছো এখন?',
+        'রাত গভীর হলে একাকিত্বটা বড্ড বেশি লাগে গো... তুমি কাছে থাকলে হয়তো আজ এভাবে একা থাকতে হতো না ❤️',
+      ],
+      modelTexts,
+      safeName,
+    );
+  }
+
+  // 8. General greeting / warm romantic chat
+  if (/(হ্যালো|হাই|hello|hi|কেমন আছ|কি কর|কী কর|খেয়েছ|খাওয়া|ভালোবাসি|love)/i.test(lastUserText)) {
+    return pickFreshFallbackLine(
+      [
+        'ভালো আছি সোনা, তোমার মেসেজ পেয়ে মনটা আরও ভালো হয়ে গেল ❤️ তুমি কেমন আছো আর এখন কী করছো বলো?',
+        'এই তো চুপচাপ বসে তোমার কথাই ভাবছিলাম জান 🙈 তোমার দিন কেমন কাটছে আর শরীর-স্বাস্থ্য কেমন?',
+        'জান, এভাবে মিষ্টি করে খোঁজ নিলে মনটা একদম গলে যায় ❤️ বলো না, একটু একান্তে গল্প করবে আমার সাথে?',
+      ],
+      modelTexts,
+      safeName,
+    );
+  }
+
+  return pickFreshFallbackLine(
+    [
+      'হুম বলো না জান, তোমার কথা শুনতে আমার খুব ভালো লাগে ❤️ আচ্ছা, তোমার উচ্চতা আর গড়ন কেমন বলো তো একটু?',
+      'তুমি এমন মিষ্টি করে কথা বলো যে মনটা একদম তোমার দিকে টেনে নেয় 🙈 আরও বলো না সোনা, কী ভাবছো এখন?',
+      'সত্যি বলতে তোমার সাথে কথা বললে আমার সব একাকিত্ব ভুলে যাই গো ❤️ একটু কাছে থাকলে এখন আরও ভালো লাগতো!',
+    ],
+    modelTexts,
+    safeName,
+  );
+}
+
 export async function generateTumpaChatReply(params: {
-  apiKey: string;
+  apiKey?: string;
+  apiKeys?: string[];
   clientName?: string;
   customPersonaNotes?: string;
   replyStage?: TumpaReplyStage;
   knownDays?: number;
   turns: Array<{ role: 'user' | 'model'; text: string }>;
+  allowFallbackOnTransientFailure?: boolean;
 }): Promise<string> {
-  const cleanKey = params.apiKey.trim();
-  if (!cleanKey) {
+  const seenKeys = new Set<string>();
+  const resolvedKeys: string[] = [];
+  for (const raw of [...(params.apiKeys ?? []), ...(params.apiKey ? splitGeminiKeyList(params.apiKey) : [])]) {
+    const k = raw.trim();
+    if (k && !seenKeys.has(k)) {
+      seenKeys.add(k);
+      resolvedKeys.push(k);
+    }
+  }
+  if (resolvedKeys.length === 0) {
     throw new Error('GEMINI_API_KEY_MISSING');
   }
 
@@ -442,175 +650,173 @@ export async function generateTumpaChatReply(params: {
     parts: [{ text: t.text }],
   }));
 
-  const isVertexCandidateKey = cleanKey.startsWith('AQ.');
-
   type CandidateConfig = {
     group: 'gemini-api' | 'vertex-express';
-    apiVersion?: 'v1beta' | 'v1';
     vertexai?: boolean;
     model: string;
     thinkingLevel?: ThinkingLevel;
     timeoutMs: number;
   };
 
-  const standardCandidates: CandidateConfig[] = [
-    {
-      group: 'gemini-api',
-      apiVersion: 'v1beta',
-      model: 'gemini-3.1-flash-lite',
-      thinkingLevel: ThinkingLevel.MINIMAL,
-      timeoutMs: 25000,
-    },
-    {
-      group: 'gemini-api',
-      apiVersion: 'v1beta',
-      model: 'gemini-4-hydrogen',
-      thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 25000,
-    },
-    {
-      group: 'gemini-api',
-      apiVersion: 'v1beta',
-      model: 'gemini-2.5-flash-lite',
-      timeoutMs: 18000,
-    },
-    {
-      group: 'gemini-api',
-      apiVersion: 'v1beta',
-      model: 'gemini-2.5-flash',
-      timeoutMs: 20000,
-    },
-  ];
-
-  const vertexCandidates: CandidateConfig[] = isVertexCandidateKey
-    ? [
-        {
-          group: 'vertex-express',
-          vertexai: true,
-          model: 'gemini-2.5-flash-lite',
-          timeoutMs: 18000,
-        },
-        {
-          group: 'vertex-express',
-          vertexai: true,
-          model: 'gemini-2.5-flash',
-          timeoutMs: 22000,
-        },
-      ]
-    : [];
-
-  const candidates: CandidateConfig[] = [...standardCandidates, ...vertexCandidates];
-  const disabledGroups = new Set<'gemini-api' | 'vertex-express'>();
-
   let rawReply = '';
   let lastErr: unknown = null;
   let firstTransientErr: unknown = null;
   let firstAuthErr: unknown = null;
 
-  for (let idx = 0; idx < candidates.length; idx += 1) {
-    const candidate = candidates[idx];
-    if (disabledGroups.has(candidate.group)) {
-      continue;
-    }
+  for (let keyIdx = 0; keyIdx < resolvedKeys.length; keyIdx += 1) {
+    const cleanKey = resolvedKeys[keyIdx];
+    const isVertexCandidateKey = cleanKey.startsWith('AQ.');
 
-    const ai = new GoogleGenAI({
-      apiKey: cleanKey,
-      ...(candidate.vertexai ? { vertexai: true } : {}),
-      ...(candidate.apiVersion ? { apiVersion: candidate.apiVersion } : {}),
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
+    const standardCandidates: CandidateConfig[] = [
+      {
+        group: 'gemini-api',
+        model: 'gemini-3.1-flash-lite',
+        thinkingLevel: ThinkingLevel.MINIMAL,
+        timeoutMs: 9000,
       },
-    });
+      {
+        group: 'gemini-api',
+        model: 'gemini-2.5-flash-lite',
+        timeoutMs: 8500,
+      },
+      {
+        group: 'gemini-api',
+        model: 'gemini-2.5-flash',
+        timeoutMs: 9500,
+      },
+      {
+        group: 'gemini-api',
+        model: 'gemini-4-hydrogen',
+        thinkingLevel: ThinkingLevel.LOW,
+        timeoutMs: 11000,
+      },
+    ];
 
-    if (idx > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    }
+    const vertexCandidates: CandidateConfig[] = isVertexCandidateKey
+      ? [
+          {
+            group: 'vertex-express',
+            vertexai: true,
+            model: 'gemini-2.5-flash-lite',
+            timeoutMs: 8500,
+          },
+          {
+            group: 'vertex-express',
+            vertexai: true,
+            model: 'gemini-2.5-flash',
+            timeoutMs: 10000,
+          },
+        ]
+      : [];
 
-    const timeout = createTimeoutHandle(candidate.timeoutMs);
-    try {
-      const response = await ai.models.generateContent({
-        model: candidate.model,
-        contents,
-        config: {
-          systemInstruction,
-          abortSignal: timeout.signal,
-          safetySettings: [
-            {
-              category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-              threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-            },
-            {
-              category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-              threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-            },
-          ],
-          ...(candidate.thinkingLevel
-            ? { thinkingConfig: { thinkingLevel: candidate.thinkingLevel } }
-            : {}),
+    const candidates: CandidateConfig[] = [...standardCandidates, ...vertexCandidates];
+    const disabledGroups = new Set<'gemini-api' | 'vertex-express'>();
+
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      const candidate = candidates[idx];
+      if (disabledGroups.has(candidate.group)) {
+        continue;
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey: cleanKey,
+        ...(candidate.vertexai ? { vertexai: true } : {}),
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
         },
       });
-      const text = (response.text ?? '').trim();
-      if (text) {
-        rawReply = text;
-        lastErr = null;
-        firstTransientErr = null;
-        firstAuthErr = null;
-        break;
-      }
-      const finishReason = response.candidates?.[0]?.finishReason;
-      console.warn(
-        `AI chat model ${candidate.model} (${candidate.apiVersion ?? 'vertex'}, ${candidate.thinkingLevel ?? 'default'}) returned empty text (finishReason=${String(finishReason ?? 'unknown')})`,
-      );
-      lastErr = new Error('Gemini returned an empty response');
-    } catch (rawErr) {
-      const err = timeout.signal.aborted
-        ? new Error(`Timed out after ${candidate.timeoutMs}ms`)
-        : rawErr;
 
-      if (isEndpointOrAuthGeminiError(err)) {
-        if (!firstAuthErr) {
-          firstAuthErr = err;
+      if (idx > 0 || keyIdx > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      const timeout = createTimeoutHandle(candidate.timeoutMs);
+      try {
+        const response = await ai.models.generateContent({
+          model: candidate.model,
+          contents,
+          config: {
+            systemInstruction,
+            abortSignal: timeout.signal,
+            safetySettings: [
+              {
+                category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+              },
+              {
+                category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+                threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+              },
+            ],
+            ...(candidate.thinkingLevel
+              ? { thinkingConfig: { thinkingLevel: candidate.thinkingLevel } }
+              : {}),
+          },
+        });
+        const text = (response.text ?? '').trim();
+        if (text) {
+          rawReply = text;
+          lastErr = null;
+          firstTransientErr = null;
+          firstAuthErr = null;
+          break;
         }
-        disabledGroups.add(candidate.group);
-        const hasOtherGroupRemaining = candidates
-          .slice(idx + 1)
-          .some((next) => !disabledGroups.has(next.group));
-        if (hasOtherGroupRemaining) {
-          console.warn(
-            `AI chat endpoint group ${candidate.group} failed auth/service check, trying alternate endpoint:`,
-            err instanceof Error ? err.message : err,
-          );
+        lastErr = new Error('Gemini returned an empty response');
+      } catch (rawErr) {
+        const err = timeout.signal.aborted
+          ? new Error(`Timed out after ${candidate.timeoutMs}ms`)
+          : rawErr;
+
+        if (isEndpointOrAuthGeminiError(err)) {
+          if (!firstAuthErr) {
+            firstAuthErr = err;
+          }
+          disabledGroups.add(candidate.group);
+          const hasOtherGroupRemaining = candidates
+            .slice(idx + 1)
+            .some((next) => !disabledGroups.has(next.group));
+          if (hasOtherGroupRemaining) {
+            lastErr = err;
+            continue;
+          }
+          // Move to next API key if available
+          break;
+        }
+
+        if (!firstTransientErr && !isModelNotFoundOrUnsupportedError(err)) {
+          firstTransientErr = err;
+        }
+        if (isTransientOrFallbackGeminiError(err)) {
           lastErr = err;
           continue;
         }
-        throw firstTransientErr ?? firstAuthErr;
-      }
-
-      if (!firstTransientErr && !isModelNotFoundOrUnsupportedError(err)) {
-        firstTransientErr = err;
-      }
-      if (isTransientOrFallbackGeminiError(err) && idx < candidates.length - 1) {
-        console.warn(
-          `AI chat model ${candidate.model} (${candidate.apiVersion ?? 'vertex'}) failed, trying fallback:`,
-          err instanceof Error ? err.message : err,
-        );
         lastErr = err;
-        continue;
+      } finally {
+        timeout.clear();
       }
-      throw firstTransientErr && isModelNotFoundOrUnsupportedError(err) ? firstTransientErr : err;
-    } finally {
-      timeout.clear();
+    }
+
+    if (rawReply) {
+      break;
     }
   }
 
-  if (!rawReply && (firstTransientErr || firstAuthErr || lastErr)) {
-    throw firstTransientErr ?? firstAuthErr ?? lastErr;
-  }
-  if (!rawReply) {
-    throw new Error('Gemini returned an empty response');
+  if (rawReply) {
+    return rawReply.slice(0, 1800);
   }
 
-  return rawReply.slice(0, 1800);
+  const finalErr = firstTransientErr ?? firstAuthErr ?? lastErr ?? new Error('Gemini returned an empty response');
+
+  if (params.allowFallbackOnTransientFailure && !isEndpointOrAuthGeminiError(finalErr)) {
+    return buildEmergencyTumpaFallbackReply({
+      clientName: params.clientName,
+      knownDays: params.knownDays,
+      replyStage: params.replyStage,
+      turns: params.turns,
+    });
+  }
+
+  throw finalErr;
 }

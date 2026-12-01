@@ -574,6 +574,9 @@ export async function requestAiPersonaReply(params: {
     role: 'client' | 'assistant';
     text: string;
     messageType?: MessageType;
+    replyToText?: string;
+    replyToSenderRole?: string;
+    replyToMessageType?: MessageType;
   }>;
   customPersonaNotes?: string;
   replyStage?: TumpaReplyStage;

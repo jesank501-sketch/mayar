@@ -31,6 +31,10 @@ import {
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  buildEmergencyTumpaFallbackReply,
+  formatTurnWithReplyQuote,
+} from '../../shared/tumpaFallback';
+import {
   cleanupExpiredThreadMessages,
   completeClientLinkStep,
   KEEP_RECENT_MESSAGES,
@@ -39,7 +43,6 @@ import {
   recordClientMessageSentForLinkCycle,
   requestAiPersonaReply,
   sendMessageAtomic,
-  sendOfflineAutoReplyIfPossible,
   type TumpaReplyStage,
   updateUserProfilePhoto,
 } from '../services/chatService';
@@ -235,10 +238,18 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
   const offlineReplyTimerRef = useRef<number | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
   const aiRequestSeqRef = useRef(0);
+  const isAiRunInFlightRef = useRef(false);
+  const recoveredMsgIdsRef = useRef<Set<string>>(new Set());
   const latestAdminMsgIdRef = useRef<string>('initial');
   const lastAiContextRef = useRef<{
-    history: Array<{ role: 'client' | 'assistant'; text: string; messageType: MessageType }>;
-    shouldSendOfflineAutoReply: boolean;
+    history: Array<{
+      role: 'client' | 'assistant';
+      text: string;
+      messageType: MessageType;
+      replyToText?: string;
+      replyToSenderRole?: string;
+      replyToMessageType?: MessageType;
+    }>;
     lastAdminId: string;
     replyStage: TumpaReplyStage;
   } | null>(null);
@@ -326,6 +337,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
           offlineReplyTimerRef.current = null;
         }
         aiAbortRef.current?.abort();
+        isAiRunInFlightRef.current = false;
         setIsAiTyping(false);
 
         if (prevAdminId !== 'initial') {
@@ -756,6 +768,364 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     });
   };
 
+  type AiHistoryItem = {
+    role: 'client' | 'assistant';
+    text: string;
+    messageType: MessageType;
+    replyToText?: string;
+    replyToSenderRole?: string;
+    replyToMessageType?: MessageType;
+  };
+
+  const getClientKnownDays = (): number => {
+    const authCreatedMs = user.metadata?.creationTime
+      ? Date.parse(user.metadata.creationTime)
+      : NaN;
+    const threadCreatedMs =
+      thread?.createdAt && typeof thread.createdAt.toMillis === 'function'
+        ? thread.createdAt.toMillis()
+        : Number.isFinite(authCreatedMs)
+          ? authCreatedMs
+          : Date.now();
+    return Math.max(0, Math.floor((Date.now() - threadCreatedMs) / 86_400_000));
+  };
+
+  const buildHistorySnapshotFromMessages = (
+    sourceMessages: ChatMessage[],
+    pendingMessage?: {
+      text: string;
+      messageType: MessageType;
+      replyTo?: ReplyTarget | null;
+    },
+  ): AiHistoryItem[] => {
+    const byId = new Map<string, ChatMessage>();
+    for (const msg of sourceMessages) {
+      byId.set(msg.id, msg);
+    }
+
+    const toItem = (m: ChatMessage): AiHistoryItem => {
+      const quoted = m.replyToMessageId ? byId.get(m.replyToMessageId) : undefined;
+      return {
+        role: m.senderRole === 'client' ? 'client' : 'assistant',
+        text: m.text,
+        messageType: m.messageType || 'text',
+        ...(m.replyToMessageId || m.replyToText
+          ? {
+              replyToText: quoted?.text || m.replyToText || '',
+              replyToSenderRole: quoted?.senderRole || m.replyToSenderRole,
+              replyToMessageType: quoted?.messageType || m.replyToMessageType,
+            }
+          : {}),
+      };
+    };
+
+    const sliced = pendingMessage
+      ? sourceMessages.slice(-13).map(toItem)
+      : sourceMessages.slice(-14).map(toItem);
+
+    if (pendingMessage) {
+      const r = pendingMessage.replyTo;
+      const quoted = r?.messageId ? byId.get(r.messageId) : undefined;
+      sliced.push({
+        role: 'client',
+        text: pendingMessage.text,
+        messageType: pendingMessage.messageType,
+        ...(r
+          ? {
+              replyToText: quoted?.text || r.text || '',
+              replyToSenderRole: quoted?.senderRole || r.senderRole,
+              replyToMessageType: quoted?.messageType || r.messageType,
+            }
+          : {}),
+      });
+    }
+
+    return sliced;
+  };
+
+  const waitAbortAware = (ms: number, signal: AbortSignal): Promise<boolean> => {
+    if (ms <= 0) return Promise.resolve(!signal.aborted);
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        window.clearTimeout(timer);
+        resolve(false);
+      };
+      const timer = window.setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(!signal.aborted);
+      }, ms);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  };
+
+  const buildLocalEmergencyReply = (
+    historySnapshot: AiHistoryItem[],
+    replyStage: TumpaReplyStage,
+    knownDays: number,
+  ): string =>
+    buildEmergencyTumpaFallbackReply({
+      clientName: clientDisplayName,
+      knownDays,
+      replyStage,
+      turns: historySnapshot.map((item) => {
+        const mediaFallback =
+          item.messageType === 'image'
+            ? '[Photo]'
+            : item.messageType === 'video'
+              ? '[Video]'
+              : item.messageType === 'audio'
+                ? '[Voice message]'
+                : '';
+        return {
+          role: item.role === 'assistant' ? 'model' : 'user',
+          text: formatTurnWithReplyQuote({
+            text: item.text || mediaFallback,
+            replyToText: item.replyToText,
+            replyToSenderRole: item.replyToSenderRole,
+            replyToMessageType: item.replyToMessageType,
+          }),
+        };
+      }),
+    });
+
+  const runAiPersonaReply = (params: {
+    historySnapshot: AiHistoryItem[];
+    fallbackAdminId: string;
+    replyStage: TumpaReplyStage;
+    debounceMs: number;
+    targetDelayMs: number;
+    typingDelayMs: number;
+    startedAtMs: number;
+  }) => {
+    if (aiDebounceTimerRef.current) {
+      window.clearTimeout(aiDebounceTimerRef.current);
+    }
+    if (aiTypingDelayTimerRef.current) {
+      window.clearTimeout(aiTypingDelayTimerRef.current);
+    }
+    if (offlineReplyTimerRef.current) {
+      window.clearTimeout(offlineReplyTimerRef.current);
+    }
+    aiAbortRef.current?.abort();
+
+    const seq = aiRequestSeqRef.current + 1;
+    aiRequestSeqRef.current = seq;
+    isAiRunInFlightRef.current = true;
+    setIsAiTyping(false);
+    setAiErrorNotice(null);
+    lastAiContextRef.current = {
+      history: params.historySnapshot,
+      lastAdminId: params.fallbackAdminId,
+      replyStage: params.replyStage,
+    };
+
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
+    aiTypingDelayTimerRef.current = window.setTimeout(() => {
+      if (!controller.signal.aborted && aiRequestSeqRef.current === seq) {
+        setIsAiTyping(true);
+      }
+    }, params.typingDelayMs);
+
+    const clientKnownDays = getClientKnownDays();
+
+    const deliverSystemReply = async (replyText: string) => {
+      const typingWaitMs = Math.max(
+        0,
+        params.startedAtMs + params.typingDelayMs - Date.now(),
+      );
+      if (typingWaitMs > 0) {
+        const stillWaitingTyping = await waitAbortAware(typingWaitMs, controller.signal);
+        if (
+          !stillWaitingTyping ||
+          controller.signal.aborted ||
+          aiRequestSeqRef.current !== seq ||
+          latestAdminMsgIdRef.current !== params.fallbackAdminId
+        ) {
+          return;
+        }
+      }
+
+      if (aiTypingDelayTimerRef.current) {
+        window.clearTimeout(aiTypingDelayTimerRef.current);
+        aiTypingDelayTimerRef.current = null;
+      }
+      setIsAiTyping(true);
+
+      const remainingMs = Math.max(
+        0,
+        params.startedAtMs + params.targetDelayMs - Date.now(),
+      );
+      const stillActive = await waitAbortAware(remainingMs, controller.signal);
+      if (
+        !stillActive ||
+        controller.signal.aborted ||
+        aiRequestSeqRef.current !== seq ||
+        latestAdminMsgIdRef.current !== params.fallbackAdminId
+      ) {
+        return;
+      }
+
+      await sendMessageAtomic({
+        threadId: user.uid,
+        sender: user,
+        senderRole: 'system',
+        text: replyText,
+        messageType: 'text',
+        threadExists: true,
+        senderPhotoOverride: clientPhotoURL,
+        senderNameOverride: settingsRef.current.pageName,
+      });
+      const updatedCadence = advanceAiCadenceAfterReply(aiCadenceRef.current, Date.now());
+      aiCadenceRef.current = updatedCadence;
+      saveAiCadenceToStorage(aiCadenceStorageKey, updatedCadence);
+      setAiErrorNotice(null);
+      lastAiContextRef.current = null;
+    };
+
+    const execute = () => {
+      if (controller.signal.aborted || aiRequestSeqRef.current !== seq) return;
+
+      void (async () => {
+        try {
+          let aiResult = await requestAiPersonaReply({
+            user,
+            threadId: user.uid,
+            clientName: clientDisplayName,
+            messages: params.historySnapshot,
+            customPersonaNotes: settingsRef.current.aiPersonaNotes,
+            replyStage: params.replyStage,
+            knownDays: clientKnownDays,
+            signal: controller.signal,
+          });
+
+          if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
+            return;
+          }
+
+          // Automatic single transient retry if backend exists but returned a temporary failure
+          if (!aiResult.replyText && !aiResult.noBackend) {
+            const canRetry = await waitAbortAware(1000, controller.signal);
+            if (!canRetry || controller.signal.aborted || aiRequestSeqRef.current !== seq) {
+              return;
+            }
+            aiResult = await requestAiPersonaReply({
+              user,
+              threadId: user.uid,
+              clientName: clientDisplayName,
+              messages: params.historySnapshot,
+              customPersonaNotes: settingsRef.current.aiPersonaNotes,
+              replyStage: params.replyStage,
+              knownDays: clientKnownDays,
+              signal: controller.signal,
+            });
+            if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
+              return;
+            }
+          }
+
+          if (aiResult.replyText) {
+            await deliverSystemReply(aiResult.replyText);
+            return;
+          }
+
+          if (isAdminPreview && aiResult.error) {
+            setAiErrorNotice(aiResult.error);
+            return;
+          }
+
+          // Never leave a live client message unanswered: fall back to multilingual local Tumpa reply
+          const emergencyText = buildLocalEmergencyReply(
+            params.historySnapshot,
+            params.replyStage,
+            clientKnownDays,
+          );
+          await deliverSystemReply(emergencyText);
+        } catch (err) {
+          if (!controller.signal.aborted && aiRequestSeqRef.current === seq) {
+            if (isAdminPreview) {
+              const msg =
+                err instanceof Error && err.message
+                  ? err.message
+                  : 'Could not deliver AI reply.';
+              setAiErrorNotice(msg);
+            } else {
+              try {
+                const emergencyText = buildLocalEmergencyReply(
+                  params.historySnapshot,
+                  params.replyStage,
+                  clientKnownDays,
+                );
+                await deliverSystemReply(emergencyText);
+              } catch {
+                // Swallow final unexpected delivery failure
+              }
+            }
+          }
+        } finally {
+          if (aiTypingDelayTimerRef.current) {
+            window.clearTimeout(aiTypingDelayTimerRef.current);
+            aiTypingDelayTimerRef.current = null;
+          }
+          if (aiRequestSeqRef.current === seq) {
+            isAiRunInFlightRef.current = false;
+            setIsAiTyping(false);
+          }
+        }
+      })();
+    };
+
+    if (params.debounceMs > 0) {
+      aiDebounceTimerRef.current = window.setTimeout(execute, params.debounceMs);
+    } else {
+      execute();
+    }
+  };
+
+  // Auto-recover if the latest message from the client was left unanswered (e.g., page reload or mobile app switch)
+  useEffect(() => {
+    if (loadingChat || isAdminPreview || messages.length === 0) return;
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg.senderRole !== 'client') return;
+    if (recoveredMsgIdsRef.current.has(lastMsg.id)) return;
+    if (!lastMsg.createdAt) return;
+
+    const ageMs = Date.now() - lastMsg.createdAt.toMillis();
+    if (ageMs < 3_000 || ageMs > 300_000) return;
+
+    const timer = window.setTimeout(() => {
+      if (isAiRunInFlightRef.current || recoveredMsgIdsRef.current.has(lastMsg.id)) return;
+      recoveredMsgIdsRef.current.add(lastMsg.id);
+
+      let lastAdminId = 'initial';
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        if (messages[i].senderRole === 'admin') {
+          lastAdminId = messages[i].id;
+          break;
+        }
+      }
+
+      const remainingDelay = Math.max(1500, AI_REPLY_DELAY_MS - ageMs);
+      const remainingTypingDelay = Math.max(0, AI_TYPING_START_MS - ageMs);
+      const snapshot = buildHistorySnapshotFromMessages(messages);
+
+      runAiPersonaReply({
+        historySnapshot: snapshot,
+        fallbackAdminId: lastAdminId,
+        replyStage: 'active',
+        debounceMs: 0,
+        targetDelayMs: remainingDelay,
+        typingDelayMs: remainingTypingDelay,
+        startedAtMs: Date.now(),
+      });
+    }, 1800);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingChat, isAdminPreview, messages]);
+
   const handleSendPayload = async (payload: {
     messageType: MessageType;
     text: string;
@@ -763,34 +1133,15 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     mediaMimeType?: string;
     replyTo?: ReplyTarget | null;
   }) => {
-    let lastAdminIndex = -1;
     let lastAdminId = 'initial';
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].senderRole === 'admin') {
-        lastAdminIndex = i;
         lastAdminId = messages[i].id;
         break;
       }
     }
 
-    const alreadySentOfflineSinceAdmin = messages
-      .slice(lastAdminIndex + 1)
-      .some((m) => m.senderRole === 'system' && m.text === settings.offlineAutoReply);
-
-    let savedMarker = offlineAutoReplySentRef.current;
-    if (!savedMarker) {
-      try {
-        savedMarker = window.localStorage.getItem(offlineMarkerStorageKey);
-      } catch {
-        savedMarker = null;
-      }
-    }
-    const canSendOfflineFallbackOnce =
-      !isAdminPreview &&
-      !alreadySentOfflineSinceAdmin &&
-      savedMarker !== lastAdminId &&
-      Boolean(settings.offlineAutoReply.trim());
-    const shouldSendOfflineAutoReply = !adminOnline && canSendOfflineFallbackOnce;
+    const effectiveReply = payload.replyTo ?? replyingTo;
 
     await sendMessageAtomic({
       threadId: user.uid,
@@ -800,14 +1151,14 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       messageType: payload.messageType,
       mediaUrl: payload.mediaUrl,
       mediaMimeType: payload.mediaMimeType,
-      replyTo: payload.replyTo ?? replyingTo,
+      replyTo: effectiveReply,
       threadExists,
       senderPhotoOverride: clientPhotoURL,
     });
     setReplyingTo(null);
     setActiveTab('all');
     const messageSentAt = Date.now();
-    // Derive human reply timing: first 3 AI replies in 15s, replies 4-8+ in 30s.
+    // Derive human reply timing (20s reply, writing indicator hidden first 12s).
     const existingAiReplyCount = messages.filter(
       (m) => m.senderRole === 'system' && m.text !== settings.greetingMessage,
     ).length;
@@ -831,316 +1182,22 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
       void recordClientMessageSentForLinkCycle(user.uid, userLinkState);
     }
 
-    const waitAbortAware = (ms: number, signal: AbortSignal): Promise<boolean> => {
-      if (ms <= 0) return Promise.resolve(!signal.aborted);
-      if (signal.aborted) return Promise.resolve(false);
-      return new Promise((resolve) => {
-        const onAbort = () => {
-          window.clearTimeout(timer);
-          resolve(false);
-        };
-        const timer = window.setTimeout(() => {
-          signal.removeEventListener('abort', onAbort);
-          resolve(!signal.aborted);
-        }, ms);
-        signal.addEventListener('abort', onAbort, { once: true });
-      });
-    };
+    // Never turn off auto-reply for any client: always keep AI auto-reply active on every message
+    const historySnapshot = buildHistorySnapshotFromMessages(messages, {
+      text: payload.text,
+      messageType: payload.messageType,
+      replyTo: effectiveReply,
+    });
 
-    const runAiPersonaReply = (params: {
-      historySnapshot: Array<{
-        role: 'client' | 'assistant';
-        text: string;
-        messageType: MessageType;
-      }>;
-      fallbackOffline: boolean;
-      fallbackAdminId: string;
-      replyStage: TumpaReplyStage;
-      debounceMs: number;
-      targetDelayMs: number;
-      typingDelayMs: number;
-    }) => {
-      if (aiDebounceTimerRef.current) {
-        window.clearTimeout(aiDebounceTimerRef.current);
-      }
-      if (aiTypingDelayTimerRef.current) {
-        window.clearTimeout(aiTypingDelayTimerRef.current);
-      }
-      if (offlineReplyTimerRef.current) {
-        window.clearTimeout(offlineReplyTimerRef.current);
-      }
-      aiAbortRef.current?.abort();
-
-      const seq = aiRequestSeqRef.current + 1;
-      aiRequestSeqRef.current = seq;
-      setIsAiTyping(false);
-      setAiErrorNotice(null);
-      lastAiContextRef.current = {
-        history: params.historySnapshot,
-        shouldSendOfflineAutoReply: params.fallbackOffline,
-        lastAdminId: params.fallbackAdminId,
-        replyStage: params.replyStage,
-      };
-
-      const controller = new AbortController();
-      aiAbortRef.current = controller;
-
-      aiTypingDelayTimerRef.current = window.setTimeout(() => {
-        if (!controller.signal.aborted && aiRequestSeqRef.current === seq) {
-          setIsAiTyping(true);
-        }
-      }, params.typingDelayMs);
-
-      const authCreatedMs = user.metadata?.creationTime
-        ? Date.parse(user.metadata.creationTime)
-        : NaN;
-      const threadCreatedMs =
-        thread?.createdAt && typeof thread.createdAt.toMillis === 'function'
-          ? thread.createdAt.toMillis()
-          : Number.isFinite(authCreatedMs)
-            ? authCreatedMs
-            : Date.now();
-      const clientKnownDays = Math.max(
-        0,
-        Math.floor((Date.now() - threadCreatedMs) / 86_400_000),
-      );
-
-      const execute = () => {
-        if (controller.signal.aborted || aiRequestSeqRef.current !== seq) return;
-
-        void (async () => {
-          try {
-            let aiResult = await requestAiPersonaReply({
-              user,
-              threadId: user.uid,
-              clientName: clientDisplayName,
-              messages: params.historySnapshot,
-              customPersonaNotes: settingsRef.current.aiPersonaNotes,
-              replyStage: params.replyStage,
-              knownDays: clientKnownDays,
-              signal: controller.signal,
-            });
-
-            if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
-              return;
-            }
-
-            // Automatic single transient retry if backend exists but returned a temporary failure
-            if (!aiResult.replyText && !aiResult.noBackend) {
-              const canRetry = await waitAbortAware(1200, controller.signal);
-              if (!canRetry || controller.signal.aborted || aiRequestSeqRef.current !== seq) {
-                return;
-              }
-              aiResult = await requestAiPersonaReply({
-                user,
-                threadId: user.uid,
-                clientName: clientDisplayName,
-                messages: params.historySnapshot,
-                customPersonaNotes: settingsRef.current.aiPersonaNotes,
-                replyStage: params.replyStage,
-                knownDays: clientKnownDays,
-                signal: controller.signal,
-              });
-              if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
-                return;
-              }
-            }
-
-            if (aiResult.replyText) {
-              const typingWaitMs = Math.max(
-                0,
-                messageSentAt + params.typingDelayMs - Date.now(),
-              );
-              if (typingWaitMs > 0) {
-                const stillWaitingTyping = await waitAbortAware(
-                  typingWaitMs,
-                  controller.signal,
-                );
-                if (
-                  !stillWaitingTyping ||
-                  controller.signal.aborted ||
-                  aiRequestSeqRef.current !== seq ||
-                  latestAdminMsgIdRef.current !== params.fallbackAdminId
-                ) {
-                  return;
-                }
-              }
-
-              if (aiTypingDelayTimerRef.current) {
-                window.clearTimeout(aiTypingDelayTimerRef.current);
-                aiTypingDelayTimerRef.current = null;
-              }
-              setIsAiTyping(true);
-
-              const remainingMs = Math.max(
-                0,
-                messageSentAt + params.targetDelayMs - Date.now(),
-              );
-              const stillActive = await waitAbortAware(remainingMs, controller.signal);
-              if (
-                !stillActive ||
-                controller.signal.aborted ||
-                aiRequestSeqRef.current !== seq ||
-                latestAdminMsgIdRef.current !== params.fallbackAdminId
-              ) {
-                return;
-              }
-
-              await sendMessageAtomic({
-                threadId: user.uid,
-                sender: user,
-                senderRole: 'system',
-                text: aiResult.replyText,
-                messageType: 'text',
-                threadExists: true,
-                senderPhotoOverride: clientPhotoURL,
-                senderNameOverride: settingsRef.current.pageName,
-              });
-              const updatedCadence = advanceAiCadenceAfterReply(
-                aiCadenceRef.current,
-                Date.now(),
-              );
-              aiCadenceRef.current = updatedCadence;
-              saveAiCadenceToStorage(aiCadenceStorageKey, updatedCadence);
-              setAiErrorNotice(null);
-              lastAiContextRef.current = null;
-              return;
-            }
-
-            if (aiResult.error) {
-              if (isAdminPreview) {
-                setAiErrorNotice(aiResult.error);
-              } else {
-                console.warn('Auto-reply unavailable:', aiResult.error);
-              }
-            }
-
-            if (
-              params.fallbackOffline ||
-              (!isAdminPreview && canSendOfflineFallbackOnce) ||
-              (aiResult.noBackend && canSendOfflineFallbackOnce)
-            ) {
-              const remainingMs = Math.max(
-                0,
-                messageSentAt + params.targetDelayMs - Date.now(),
-              );
-              const stillActive = await waitAbortAware(remainingMs, controller.signal);
-              if (
-                !stillActive ||
-                controller.signal.aborted ||
-                aiRequestSeqRef.current !== seq ||
-                latestAdminMsgIdRef.current !== params.fallbackAdminId
-              ) {
-                return;
-              }
-              offlineAutoReplySentRef.current = params.fallbackAdminId;
-              try {
-                window.localStorage.setItem(offlineMarkerStorageKey, params.fallbackAdminId);
-              } catch {
-                // Ignore
-              }
-              await sendOfflineAutoReplyIfPossible({
-                user,
-                settings: settingsRef.current,
-                clientPhotoURL,
-              });
-            }
-          } catch (err) {
-            if (!controller.signal.aborted && aiRequestSeqRef.current === seq) {
-              const msg =
-                err instanceof Error && err.message
-                  ? err.message
-                  : 'Could not deliver AI reply.';
-              if (isAdminPreview) {
-                setAiErrorNotice(msg);
-              } else {
-                console.warn('Auto-reply delivery error:', msg);
-              }
-            }
-          } finally {
-            if (aiTypingDelayTimerRef.current) {
-              window.clearTimeout(aiTypingDelayTimerRef.current);
-              aiTypingDelayTimerRef.current = null;
-            }
-            if (aiRequestSeqRef.current === seq) {
-              setIsAiTyping(false);
-            }
-          }
-        })();
-      };
-
-      if (params.debounceMs > 0) {
-        aiDebounceTimerRef.current = window.setTimeout(execute, params.debounceMs);
-      } else {
-        execute();
-      }
-    };
-
-    // Never allow auto-reply to turn off silently: always active unless explicitly offline_only while admin is online
-    const aiMode = settings.aiMode === 'offline_only' ? 'offline_only' : 'always';
-    const shouldUseAiReply = aiMode === 'always' || !adminOnline;
-
-    if (shouldUseAiReply) {
-      const effectiveReply = payload.replyTo ?? replyingTo;
-      const formatWithReply = (text: string, replyQuote?: string) =>
-        replyQuote && replyQuote.trim()
-          ? `[রিপ্লাই করছে "${replyQuote.trim().slice(0, 140)}" এর উত্তরে]: ${text}`
-          : text;
-
-      const historySnapshot: Array<{
-        role: 'client' | 'assistant';
-        text: string;
-        messageType: MessageType;
-      }> = [
-        ...messages.slice(-13).map((m) => ({
-          role: (m.senderRole === 'client' ? 'client' : 'assistant') as 'client' | 'assistant',
-          text: formatWithReply(m.text, m.replyToText),
-          messageType: m.messageType || 'text',
-        })),
-        {
-          role: 'client',
-          text: formatWithReply(payload.text, effectiveReply?.text),
-          messageType: payload.messageType,
-        },
-      ];
-
-      runAiPersonaReply({
-        historySnapshot,
-        fallbackOffline: shouldSendOfflineAutoReply,
-        fallbackAdminId: lastAdminId,
-        replyStage: 'active',
-        debounceMs: 600,
-        targetDelayMs: replyTargetDelayMs,
-        typingDelayMs: typingStartDelayMs,
-      });
-      return;
-    }
-
-    setIsAiTyping(false);
-    setAiErrorNotice(null);
-
-    // Fallback when admin is online under offline_only mode and offline reply applies
-    if (shouldSendOfflineAutoReply) {
-      if (offlineReplyTimerRef.current) {
-        window.clearTimeout(offlineReplyTimerRef.current);
-      }
-      const baselineAdminId = lastAdminId;
-      offlineReplyTimerRef.current = window.setTimeout(() => {
-        offlineReplyTimerRef.current = null;
-        if (latestAdminMsgIdRef.current !== baselineAdminId) return;
-        offlineAutoReplySentRef.current = baselineAdminId;
-        try {
-          window.localStorage.setItem(offlineMarkerStorageKey, baselineAdminId);
-        } catch {
-          // Ignore
-        }
-        void sendOfflineAutoReplyIfPossible({
-          user,
-          settings: settingsRef.current,
-          clientPhotoURL,
-        });
-      }, replyTargetDelayMs);
-    }
+    runAiPersonaReply({
+      historySnapshot,
+      fallbackAdminId: lastAdminId,
+      replyStage: 'active',
+      debounceMs: 600,
+      targetDelayMs: replyTargetDelayMs,
+      typingDelayMs: typingStartDelayMs,
+      startedAtMs: messageSentAt,
+    });
   };
 
   const handleRetryAiReply = () => {
@@ -1160,24 +1217,13 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
 
     const seq = aiRequestSeqRef.current + 1;
     aiRequestSeqRef.current = seq;
+    isAiRunInFlightRef.current = true;
     const controller = new AbortController();
     aiAbortRef.current = controller;
     setAiErrorNotice(null);
     setIsAiTyping(true);
 
-    const authCreatedMs = user.metadata?.creationTime
-      ? Date.parse(user.metadata.creationTime)
-      : NaN;
-    const threadCreatedMs =
-      thread?.createdAt && typeof thread.createdAt.toMillis === 'function'
-        ? thread.createdAt.toMillis()
-        : Number.isFinite(authCreatedMs)
-          ? authCreatedMs
-          : Date.now();
-    const clientKnownDays = Math.max(
-      0,
-      Math.floor((Date.now() - threadCreatedMs) / 86_400_000),
-    );
+    const clientKnownDays = getClientKnownDays();
 
     void (async () => {
       try {
@@ -1194,12 +1240,18 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
           return;
         }
-        if (aiResult.replyText) {
+        const replyToDeliver =
+          aiResult.replyText ||
+          (!isAdminPreview
+            ? buildLocalEmergencyReply(saved.history, saved.replyStage, clientKnownDays)
+            : null);
+
+        if (replyToDeliver) {
           await sendMessageAtomic({
             threadId: user.uid,
             sender: user,
             senderRole: 'system',
-            text: aiResult.replyText,
+            text: replyToDeliver,
             messageType: 'text',
             threadExists: true,
             senderPhotoOverride: clientPhotoURL,
@@ -1224,6 +1276,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         }
       } finally {
         if (aiRequestSeqRef.current === seq) {
+          isAiRunInFlightRef.current = false;
           setIsAiTyping(false);
         }
       }
@@ -1312,8 +1365,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     return { lastClientMsgId: lastId, lastSeenClientMsgId: lastSeenId };
   }, [messages, thread, settings.greetingMessage]);
 
-  const isPersonaActiveNow =
-    settings.aiMode !== 'offline_only' || !adminOnline;
+  const isPersonaActiveNow = true;
 
   const isActiveOnline = adminOnline || isPersonaActiveNow;
 

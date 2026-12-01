@@ -116,6 +116,7 @@ export async function POST(req: Request): Promise<Response> {
 
     const replyText = await generateTumpaChatReply({
       apiKeys,
+      threadId,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',

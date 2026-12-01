@@ -4,6 +4,7 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   checkAdminDocWithToken,
   type ChatTurnInput,
+  collectGeminiApiKeys,
   type FirebaseAppletConfig,
   generateTumpaChatReply,
   isAllowedClientCaller,
@@ -67,6 +68,8 @@ export default async (req: Request): Promise<Response> => {
       clientName?: unknown;
       customPersonaNotes?: unknown;
       replyStage?: unknown;
+      knownDays?: unknown;
+      diagnostic?: unknown;
       messages?: ChatTurnInput[];
     } | null;
 
@@ -99,21 +102,31 @@ export default async (req: Request): Promise<Response> => {
       return jsonResponse(400, { error: 'Latest message must come from client' });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? '';
-    if (!apiKey) {
+    const apiKeys = collectGeminiApiKeys(process.env);
+    if (apiKeys.length === 0) {
       return jsonResponse(500, {
         error:
           'Netlify-তে GEMINI_API_KEY সেট করা নেই। Site Settings > Environment variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।',
       });
     }
 
+    const knownDays =
+      typeof body?.knownDays === 'number' && Number.isFinite(body.knownDays)
+        ? Math.max(0, Math.min(3650, Math.floor(body.knownDays)))
+        : 0;
+
+    const isDiagnostic = body?.diagnostic === true;
+
     const replyText = await generateTumpaChatReply({
-      apiKey,
+      apiKeys,
+      threadId,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
       replyStage: parseTumpaReplyStage(body?.replyStage),
+      knownDays,
       turns: normalizedTurns,
+      allowFallbackOnTransientFailure: !isDiagnostic,
     });
 
     return jsonResponse(200, { replyText });

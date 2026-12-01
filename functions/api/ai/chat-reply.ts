@@ -109,6 +109,7 @@ export async function onRequestPost(context: CloudflareAiReplyContext): Promise<
 
     const replyText = await generateTumpaChatReply({
       apiKeys,
+      threadId,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',

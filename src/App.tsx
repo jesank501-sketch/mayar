@@ -1,11 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
-  updateProfile,
   User,
 } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -25,18 +22,12 @@ import {
   ROMANTIC_TUMPA_PRESETS,
   SponsoredLinksConfig,
 } from './types';
-import {
-  loadPendingPhoneDemoMeta,
-  normalizePhoneDigits,
-  PhoneDemoMeta,
-  phoneToSyntheticEmail,
-  savePendingPhoneDemoMeta,
-} from './utils/phoneAuth';
 import { LandingView } from './components/LandingView';
 import { WelcomePopup } from './components/WelcomePopup';
 import { ClientChatView } from './components/ClientChatView';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { TimedAdsterraOverlay } from './components/TimedAdsterraOverlay';
 
 const ROMANTIC_MODE_STORAGE_KEY = 'bartaconnect_romantic_mode';
 const AUTO_ROMANTIC_PRESET_STORAGE_KEY = 'bartaconnect_auto_romantic_preset';
@@ -81,11 +72,6 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
 
-  const pendingDemoMetaRef = useRef<{
-    email: string;
-    meta: PhoneDemoMeta;
-  } | null>(null);
-
   const handleToggleRomanticMode = (next: boolean) => {
     setRomanticMode(next);
     try {
@@ -117,6 +103,106 @@ export default function App() {
     if (!romanticMode || !autoRotateRomanticPreset) return settings;
     return applyRomanticPreset(settings, romanticSlot);
   }, [settings, romanticMode, autoRotateRomanticPreset, romanticSlot]);
+
+  // Keep SEO title, canonical URL, OpenGraph tags, and JSON-LD synced with active domain & page settings
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const brandName = effectiveSettings.pageName?.trim() || 'টুম্পা খাতুন';
+    const origin = window.location.origin;
+    const canonicalUrl = `${origin}/`;
+    const seoTitle =
+      lang === 'bn'
+        ? `${brandName} · BartaConnect — একান্ত রোমান্টিক মেসেঞ্জার চ্যাট`
+        : `${brandName} · BartaConnect — Private Romantic Messenger Chat`;
+    const seoDesc =
+      lang === 'bn'
+        ? `${brandName}-এর সাথে ১০০% গোপনীয় ও একান্ত রোমান্টিক মেসেঞ্জার চ্যাট। ${effectiveSettings.tagline || 'টেক্সট, ভয়েস ও সরাসরি আড্ডা'}`
+        : `100% private 1-on-1 romantic messenger chat with ${brandName}. Text, voice notes, photos, and real-time replies on BartaConnect.`;
+
+    document.title = seoTitle;
+    document.documentElement.lang = lang === 'bn' ? 'bn' : 'en';
+
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.setAttribute('content', content);
+    };
+
+    let canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.rel = 'canonical';
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.setAttribute('href', canonicalUrl);
+
+    setMeta('meta[name="description"]', seoDesc);
+    setMeta('meta[property="og:title"]', seoTitle);
+    setMeta('meta[property="og:description"]', seoDesc);
+    setMeta('meta[property="og:url"]', canonicalUrl);
+    setMeta('meta[name="twitter:title"]', seoTitle);
+    setMeta('meta[name="twitter:description"]', seoDesc);
+
+    const jsonLdEl = document.getElementById('seo-jsonld');
+    if (jsonLdEl) {
+      const graphData = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'WebSite',
+            name: `${brandName} · BartaConnect`,
+            alternateName: [brandName, 'Tumpa Khatun', 'BartaConnect'],
+            url: canonicalUrl,
+            inLanguage: ['bn', 'en'],
+            description: seoDesc,
+          },
+          {
+            '@type': 'WebApplication',
+            name: `${brandName} · BartaConnect`,
+            url: canonicalUrl,
+            applicationCategory: 'SocialNetworkingApplication',
+            operatingSystem: 'All',
+            inLanguage: lang,
+            description: seoDesc,
+            offers: {
+              '@type': 'Offer',
+              price: '0',
+              priceCurrency: 'BDT',
+            },
+          },
+          {
+            '@type': 'FAQPage',
+            mainEntity: [
+              {
+                '@type': 'Question',
+                name: `${brandName}-এর সাথে চ্যাট কি সম্পূর্ণ গোপনীয়?`,
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: 'হ্যাঁ, এটি সম্পূর্ণ ১-টু-১ ব্যক্তিগত মেসেঞ্জার চ্যাট। আপনার পরিচয়, প্রোফাইল ও কথোপকথন অন্য কোনো ভিজিটর দেখতে পারে না।',
+                },
+              },
+              {
+                '@type': 'Question',
+                name: 'এখানে কি ফ্রি চ্যাট ও ভয়েস মেসেজ পাঠানো যায়?',
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: 'হ্যাঁ, কোনো চার্জ ছাড়াই আপনি টেক্সট মেসেজ, ভয়েস মেসেজ, ছবি এবং প্রাইভেট ভিডিও সরাসরি চ্যাটে পাঠাতে পারবেন।',
+                },
+              },
+              {
+                '@type': 'Question',
+                name: 'মেসেজ দিলে কত দ্রুত উত্তর পাওয়া যায়?',
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: 'মেসেজ পাঠানোর কয়েক সেকেন্ডের মধ্যেই রিয়েল-টাইম উত্তর ও মোবাইলে অ্যালার্ট পাওয়া যায়।',
+                },
+              },
+            ],
+          },
+        ],
+      };
+      jsonLdEl.textContent = JSON.stringify(graphData);
+    }
+  }, [effectiveSettings.pageName, effectiveSettings.tagline, lang]);
 
   // Subscribe to public page settings
   useEffect(() => {
@@ -238,14 +324,7 @@ export default function App() {
         const adminFlag = await checkIsAdmin(nextUser);
         setIsAdmin(adminFlag);
 
-        const pendingMatch =
-          pendingDemoMetaRef.current &&
-          pendingDemoMetaRef.current.email === nextUser.email
-            ? pendingDemoMetaRef.current.meta
-            : null;
-        const resolvedDemoMeta = pendingMatch ?? loadPendingPhoneDemoMeta(nextUser.email);
-
-        const savedPhoto = await ensureUserAndThread(nextUser, adminFlag, resolvedDemoMeta);
+        const savedPhoto = await ensureUserAndThread(nextUser, adminFlag);
         setClientPhotoURL(savedPhoto);
         setProfileReady(true);
       } catch (err) {
@@ -286,126 +365,7 @@ export default function App() {
     }
   };
 
-  const handlePhoneRegister = async (params: {
-    name: string;
-    phone: string;
-    address: string;
-    password: string;
-  }): Promise<boolean> => {
-    if (isSigningIn) return false;
-    setIsSigningIn(true);
-    setAuthError(null);
-
-    const digits = normalizePhoneDigits(params.phone);
-    const syntheticEmail = phoneToSyntheticEmail(digits);
-    const cleanName = params.name.trim();
-    const cleanAddress = params.address.trim();
-
-    const meta: PhoneDemoMeta = {
-      displayName: cleanName,
-      phone: digits,
-      address: cleanAddress,
-    };
-    pendingDemoMetaRef.current = { email: syntheticEmail, meta };
-    savePendingPhoneDemoMeta(digits, meta);
-
-    try {
-      const cred = await createUserWithEmailAndPassword(auth, syntheticEmail, params.password);
-      try {
-        await updateProfile(cred.user, { displayName: cleanName });
-      } catch {
-        // Non-blocking: ensureUserAndThread already receives meta directly
-      }
-      return false;
-    } catch (error) {
-      pendingDemoMetaRef.current = null;
-      const code = (error as { code?: string })?.code ?? '';
-      if (code === 'auth/email-already-in-use') {
-        setAuthError(
-          lang === 'bn'
-            ? 'এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট খোলা আছে। অনুগ্রহ করে পাসওয়ার্ড দিয়ে লগইন করুন।'
-            : 'An account with this mobile number already exists. Please sign in with your password.',
-        );
-        return true;
-      }
-      if (code === 'auth/operation-not-allowed') {
-        setAuthError(
-          lang === 'bn'
-            ? 'Firebase Console থেকে Email/Password সাইন-ইন মেথড চালু (Enable) করা প্রয়োজন।'
-            : 'Email/Password sign-in needs to be enabled in Firebase Console -> Authentication -> Sign-in method.',
-        );
-        return false;
-      }
-      if (code === 'auth/weak-password') {
-        setAuthError(
-          lang === 'bn'
-            ? 'পাসওয়ার্ড আরও শক্তিশালী দিন (কমপক্ষে ৬ অক্ষর)।'
-            : 'Password is too weak. Please enter at least 6 characters.',
-        );
-        return false;
-      }
-      setAuthError(
-        lang === 'bn'
-          ? 'ডেমো অ্যাকাউন্ট তৈরি করা যায়নি। তথ্য যাচাই করে আবার চেষ্টা করুন।'
-          : 'Could not create demo account. Please check your details and try again.',
-      );
-      return false;
-    } finally {
-      setIsSigningIn(false);
-    }
-  };
-
-  const handlePhoneSignIn = async (params: {
-    phone: string;
-    password: string;
-  }): Promise<void> => {
-    if (isSigningIn) return;
-    setIsSigningIn(true);
-    setAuthError(null);
-
-    const digits = normalizePhoneDigits(params.phone);
-    const syntheticEmail = phoneToSyntheticEmail(digits);
-
-    try {
-      await signInWithEmailAndPassword(auth, syntheticEmail, params.password);
-    } catch (error) {
-      const code = (error as { code?: string })?.code ?? '';
-      if (
-        code === 'auth/invalid-credential' ||
-        code === 'auth/wrong-password' ||
-        code === 'auth/user-not-found'
-      ) {
-        setAuthError(
-          lang === 'bn'
-            ? 'মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়। নতুন হলে "নতুন অ্যাকাউন্ট" ট্যাবে গিয়ে তৈরি করুন।'
-            : 'Incorrect mobile number or password. If you are new, switch to New Demo Account.',
-        );
-      } else if (code === 'auth/operation-not-allowed') {
-        setAuthError(
-          lang === 'bn'
-            ? 'Firebase Console থেকে Email/Password সাইন-ইন মেথড চালু (Enable) করা প্রয়োজন।'
-            : 'Email/Password sign-in needs to be enabled in Firebase Console -> Authentication -> Sign-in method.',
-        );
-      } else if (code === 'auth/too-many-requests') {
-        setAuthError(
-          lang === 'bn'
-            ? 'অনেকবার ভুল চেষ্টা হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।'
-            : 'Too many failed attempts. Please wait a few moments and try again.',
-        );
-      } else {
-        setAuthError(
-          lang === 'bn'
-            ? 'লগইন সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
-            : 'Sign-in failed. Please try again.',
-        );
-      }
-    } finally {
-      setIsSigningIn(false);
-    }
-  };
-
   const handleSignOut = async () => {
-    pendingDemoMetaRef.current = null;
     await signOut(auth);
     setPopupOpen(true);
   };
@@ -472,6 +432,8 @@ export default function App() {
     );
   }
 
+  const showTimedAdOverlay = !user || !isAdmin || adminPreviewClient;
+
   if (user) {
     if (isAdmin && !adminPreviewClient) {
       return (
@@ -500,6 +462,11 @@ export default function App() {
     return (
       <>
         <OfflineIndicator lang={lang} />
+        <TimedAdsterraOverlay
+          enabled={showTimedAdOverlay}
+          lang={lang}
+          romanticMode={romanticMode}
+        />
         <ClientChatView
           user={user}
           clientPhotoURL={isAdmin ? effectiveSettings.adminAvatarURL : clientPhotoURL}
@@ -522,24 +489,30 @@ export default function App() {
   return (
     <>
       <OfflineIndicator lang={lang} />
+      <TimedAdsterraOverlay
+        enabled={showTimedAdOverlay}
+        lang={lang}
+        romanticMode={romanticMode}
+      />
       <LandingView
         settings={effectiveSettings}
         adminOnline={adminOnline}
         adminPresence={adminPresence}
         lang={lang}
         romanticMode={romanticMode}
+        isSigningIn={isSigningIn}
+        authError={authError}
         onToggleLang={handleToggleLang}
         onOpenChatPopup={() => {
           setAuthError(null);
           setPopupOpen(true);
         }}
+        onSignIn={() => void handleSignIn()}
       />
       <WelcomePopup
         isOpen={popupOpen}
         onClose={() => setPopupOpen(false)}
         onSignIn={() => void handleSignIn()}
-        onPhoneRegister={handlePhoneRegister}
-        onPhoneSignIn={handlePhoneSignIn}
         onClearError={() => setAuthError(null)}
         isSigningIn={isSigningIn}
         authError={authError}

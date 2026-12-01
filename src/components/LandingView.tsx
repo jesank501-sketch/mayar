@@ -8,10 +8,37 @@ import {
 } from 'lucide-react';
 import { AdminPresence, Language, PublicPageSettings } from '../types';
 import { formatRelativeTime } from '../utils/formatters';
+import {
+  ADSTERRA_BANNERS,
+  AdsterraBanner,
+  AdsterraNativeBanner,
+} from './AdsterraAds';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const HERO_IMAGE_URL = '/assets/aistudio/images__4__ab53df1c.jpeg';
+
+const GoogleMarkIcon: React.FC = () => (
+  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="#4285F4"
+      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.22 7.24 24 12 24z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.02 14.03c-.25-.74-.39-1.54-.39-2.36 0-.82.14-1.62.39-2.36V6.17H1.01C.37 7.45 0 8.88 0 10.37s.37 2.92 1.01 4.2l4.01-3.14z"
+      transform="translate(0 1.3)"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 4.83c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.24 0 3.05 2.78 1.01 6.83l4.01 3.14C6 6.02 8.75 4.83 12 4.83z"
+    />
+  </svg>
+);
 
 interface LandingViewProps {
   settings: PublicPageSettings;
@@ -19,8 +46,11 @@ interface LandingViewProps {
   adminPresence: AdminPresence | null;
   lang: Language;
   romanticMode?: boolean;
+  isSigningIn?: boolean;
+  authError?: string | null;
   onToggleLang: () => void;
   onOpenChatPopup: () => void;
+  onSignIn: () => void;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
@@ -29,8 +59,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
   adminPresence,
   lang,
   romanticMode = true,
+  isSigningIn = false,
+  authError = null,
   onToggleLang,
   onOpenChatPopup,
+  onSignIn,
 }) => {
   const [heroImgLoaded, setHeroImgLoaded] = useState(false);
   const [heroImgError, setHeroImgError] = useState(false);
@@ -207,9 +240,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 }`}
                 style={{ textWrap: 'balance' }}
               >
-                {lang === 'bn'
-                  ? 'লুকোচুরি ছাড়াই একান্তে মন খুলে কিছু মিষ্টি গল্প করি চলো'
-                  : 'Come Closer & Share Quiet Romantic Moments Just Between Us'}
+                {lang === 'bn' ? 'আমার হৃদয়ে প্রবেশ করো' : 'Enter My Heart'}
               </h1>
 
               <p
@@ -218,22 +249,45 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 }`}
               >
                 {lang === 'bn'
-                  ? settings.tagline ||
-                    'সারাদিনের ব্যস্ততা শেষে একটু নিরিবিলি কথা, লাজুক খুনসুটি আর মনের গভীর অনুভূতিগুলো ভাগ করে নেওয়ার জন্য শুধু তোমার আর আমার একান্ত মেসেঞ্জার ঠিকানা।'
-                  : 'Step into a quiet space made just for the two of us—soft whispers, heartfelt confessions, voice notes, and private moments completely unseen by anyone else.'}
+                  ? 'সারাদিনের ক্লান্তি ও কোলাহল ছেড়ে, যেখানে শুধু তোমার আর আমার নিঃশ্বাস, লাজুক খুনসুটি আর মনের গভীরের না বলা ভালোবাসার গল্পগুলো জমা থাকে—সেই নীরব হৃদয়ের দুয়ার আজ শুধু তোমারই জন্য খোলা।'
+                  : 'Leave the noise of the day behind and step into a quiet corner built only for the two of us—soft whispers, shy smiles, and heartfelt moments waiting just for you.'}
               </p>
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="mt-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 leading-relaxed max-w-md"
+                >
+                  {authError}
+                </div>
+              )}
 
               <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 sm:gap-4">
                 <button
                   type="button"
-                  onClick={onOpenChatPopup}
-                  className={`w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2.5 px-6 py-3 text-sm font-semibold text-white bg-gradient-to-r ${primaryGradient} hover:opacity-95 rounded-full shadow-md transition-transform active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer`}
+                  onClick={onSignIn}
+                  disabled={isSigningIn}
+                  className={`w-full sm:w-auto min-h-[50px] inline-flex items-center justify-center gap-3 px-6 py-3 text-sm font-semibold bg-white border hover:bg-[#FFF9FA] disabled:opacity-60 rounded-2xl shadow-sm hover:shadow-md transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
+                    romanticMode
+                      ? 'text-[#2D161E] border-rose-200 hover:border-rose-300'
+                      : 'text-[#050505] border-slate-300 hover:border-slate-400'
+                  }`}
                 >
-                  <Heart className="w-4 h-4 fill-white/25 shrink-0" />
+                  <GoogleMarkIcon />
                   <span>
-                    {lang === 'bn' ? 'এখনই একান্ত চ্যাট শুরু করো' : 'Start Private Chat Now'}
+                    {isSigningIn
+                      ? lang === 'bn'
+                        ? 'প্রবেশ হচ্ছে...'
+                        : 'Connecting...'
+                      : lang === 'bn'
+                        ? 'Google দিয়ে সাইন ইন করো'
+                        : 'Sign in with Google'}
                   </span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
+                  <ArrowRight
+                    className={`w-4 h-4 shrink-0 ${
+                      romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
+                    }`}
+                  />
                 </button>
                 <PWAInstallButton lang={lang} variant="primary" />
               </div>
@@ -369,6 +423,38 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Non-Intrusive Responsive Display Ad Strip (300x250 Mobile / 728x90 Desktop) */}
+        <section
+          aria-label="Sponsored"
+          className={`border-t ${
+            romanticMode
+              ? 'border-rose-100 bg-[#FFF5F7]/70'
+              : 'border-[#E4E6EB] bg-white/70'
+          }`}
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col items-center justify-center">
+            <span className="text-[10px] uppercase tracking-wider text-[#8A8D91] mb-2">
+              {lang === 'bn' ? 'স্পন্সরড' : 'Sponsored'}
+            </span>
+            <div className="flex md:hidden w-full justify-center">
+              <AdsterraBanner
+                bannerKey={ADSTERRA_BANNERS.BANNER_300x250.key}
+                width={ADSTERRA_BANNERS.BANNER_300x250.width}
+                height={ADSTERRA_BANNERS.BANNER_300x250.height}
+                title="Sponsored 300x250"
+              />
+            </div>
+            <div className="hidden md:flex w-full justify-center">
+              <AdsterraBanner
+                bannerKey={ADSTERRA_BANNERS.BANNER_728x90.key}
+                width={ADSTERRA_BANNERS.BANNER_728x90.width}
+                height={ADSTERRA_BANNERS.BANNER_728x90.height}
+                title="Sponsored 728x90"
+              />
             </div>
           </div>
         </section>
@@ -544,6 +630,129 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
         </section>
 
+        {/* Clean Native Banner Placement */}
+        <section
+          aria-label="Recommended"
+          className={`border-t bg-white ${romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'}`}
+        >
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col items-center">
+            <span className="text-[10px] uppercase tracking-wider text-[#8A8D91] mb-2">
+              {lang === 'bn' ? 'স্পন্সরড' : 'Sponsored'}
+            </span>
+            <AdsterraNativeBanner />
+          </div>
+        </section>
+
+        {/* SEO FAQ Section */}
+        <section
+          id="faq"
+          className={`border-t bg-white ${romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'}`}
+        >
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+            <div className="max-w-2xl mb-6">
+              <p
+                className={`text-xs font-semibold mb-1.5 ${
+                  romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
+                }`}
+              >
+                {lang === 'bn' ? 'সাধারণ জিজ্ঞাসা' : 'Frequently Asked Questions'}
+              </p>
+              <h2
+                className={`text-xl sm:text-2xl font-bold tracking-tight font-display ${
+                  romanticMode ? 'text-[#2D161E]' : 'text-[#050505]'
+                }`}
+              >
+                {lang === 'bn'
+                  ? `${settings.pageName} একান্ত চ্যাট সম্পর্কে কিছু প্রশ্ন`
+                  : `About Private Chat with ${settings.pageName}`}
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <article
+                className={`rounded-2xl border p-4 sm:p-5 ${
+                  romanticMode
+                    ? 'border-rose-100 bg-[#FFF9FA]'
+                    : 'border-[#E4E6EB] bg-[#F7F8FA]'
+                }`}
+              >
+                <h3
+                  className={`text-sm font-bold mb-1.5 ${
+                    romanticMode ? 'text-[#2D161E]' : 'text-[#050505]'
+                  }`}
+                >
+                  {lang === 'bn'
+                    ? `${settings.pageName}-এর সাথে চ্যাট কি সম্পূর্ণ গোপনীয়?`
+                    : 'Is the chat 100% private?'}
+                </h3>
+                <p
+                  className={`text-xs sm:text-sm leading-relaxed ${
+                    romanticMode ? 'text-[#6D3B4B]' : 'text-[#65676B]'
+                  }`}
+                >
+                  {lang === 'bn'
+                    ? 'হ্যাঁ, এটি সম্পূর্ণ ১-টু-১ ব্যক্তিগত মেসেঞ্জার চ্যাট। আপনার পরিচয়, প্রোফাইল ও কথোপকথন অন্য কোনো ভিজিটর কখনোই দেখতে পারে না।'
+                    : 'Yes, every conversation is strictly 1-on-1. No other visitor can ever see your profile or messages.'}
+                </p>
+              </article>
+
+              <article
+                className={`rounded-2xl border p-4 sm:p-5 ${
+                  romanticMode
+                    ? 'border-rose-100 bg-[#FFF9FA]'
+                    : 'border-[#E4E6EB] bg-[#F7F8FA]'
+                }`}
+              >
+                <h3
+                  className={`text-sm font-bold mb-1.5 ${
+                    romanticMode ? 'text-[#2D161E]' : 'text-[#050505]'
+                  }`}
+                >
+                  {lang === 'bn'
+                    ? 'এখানে কি ফ্রি চ্যাট ও ভয়েস মেসেজ পাঠানো যায়?'
+                    : 'Can I send text, voice & photos free?'}
+                </h3>
+                <p
+                  className={`text-xs sm:text-sm leading-relaxed ${
+                    romanticMode ? 'text-[#6D3B4B]' : 'text-[#65676B]'
+                  }`}
+                >
+                  {lang === 'bn'
+                    ? 'হ্যাঁ, কোনো চার্জ ছাড়াই সরাসরি টেক্সট মেসেজ, ভয়েস নোট, ছবি এবং প্রাইভেট ভিডিও শেয়ার করতে পারবেন।'
+                    : 'Yes, you can send text messages, voice clips, images, and video notes completely free.'}
+                </p>
+              </article>
+
+              <article
+                className={`rounded-2xl border p-4 sm:p-5 ${
+                  romanticMode
+                    ? 'border-rose-100 bg-[#FFF9FA]'
+                    : 'border-[#E4E6EB] bg-[#F7F8FA]'
+                }`}
+              >
+                <h3
+                  className={`text-sm font-bold mb-1.5 ${
+                    romanticMode ? 'text-[#2D161E]' : 'text-[#050505]'
+                  }`}
+                >
+                  {lang === 'bn'
+                    ? 'মেসেজ দিলে কত দ্রুত উত্তর পাওয়া যায়?'
+                    : 'How fast do replies arrive?'}
+                </h3>
+                <p
+                  className={`text-xs sm:text-sm leading-relaxed ${
+                    romanticMode ? 'text-[#6D3B4B]' : 'text-[#65676B]'
+                  }`}
+                >
+                  {lang === 'bn'
+                    ? 'মেসেজ পাঠানোর কয়েক সেকেন্ডের মধ্যেই রিয়েল-টাইম উত্তর এবং মোবাইলে অ্যালার্ট পাওয়া যায়।'
+                    : 'Replies arrive smoothly in real time with instant mobile notification alerts.'}
+                </p>
+              </article>
+            </div>
+          </div>
+        </section>
+
         {/* Intimate Invitation Section */}
         <section
           id="invite"
@@ -583,12 +792,29 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <div className="mt-6 flex justify-center">
               <button
                 type="button"
-                onClick={onOpenChatPopup}
-                className={`min-h-[48px] inline-flex items-center justify-center gap-2.5 px-7 py-3 text-sm font-semibold text-white bg-gradient-to-r ${primaryGradient} hover:opacity-95 rounded-full shadow-md transition-transform active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer`}
+                onClick={onSignIn}
+                disabled={isSigningIn}
+                className={`min-h-[50px] inline-flex items-center justify-center gap-3 px-7 py-3 text-sm font-semibold bg-white border hover:bg-[#FFF9FA] disabled:opacity-60 rounded-2xl shadow-sm hover:shadow-md transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
+                  romanticMode
+                    ? 'text-[#2D161E] border-rose-200 hover:border-rose-300'
+                    : 'text-[#050505] border-slate-300 hover:border-slate-400'
+                }`}
               >
-                <MessageCircleHeart className="w-4 h-4 shrink-0" />
-                <span>{lang === 'bn' ? 'এখনই কথা বলো' : 'Start Chatting Free'}</span>
-                <ArrowRight className="w-4 h-4 shrink-0" />
+                <GoogleMarkIcon />
+                <span>
+                  {isSigningIn
+                    ? lang === 'bn'
+                      ? 'প্রবেশ হচ্ছে...'
+                      : 'Connecting...'
+                    : lang === 'bn'
+                      ? 'Google দিয়ে সাইন ইন করো'
+                      : 'Sign in with Google'}
+                </span>
+                <ArrowRight
+                  className={`w-4 h-4 shrink-0 ${
+                    romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
+                  }`}
+                />
               </button>
             </div>
           </div>

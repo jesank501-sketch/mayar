@@ -923,6 +923,7 @@ async function startServer(): Promise<void> {
           clientName?: unknown;
           customPersonaNotes?: unknown;
           replyStage?: unknown;
+          knownDays?: unknown;
           messages?: ChatTurnInput[];
         };
 
@@ -964,12 +965,18 @@ async function startServer(): Promise<void> {
           return;
         }
 
+        const knownDays =
+          typeof body?.knownDays === 'number' && Number.isFinite(body.knownDays)
+            ? Math.max(0, Math.min(3650, Math.floor(body.knownDays)))
+            : 0;
+
         const replyText = await generateTumpaChatReply({
           apiKey,
           clientName: typeof body?.clientName === 'string' ? body.clientName : '',
           customPersonaNotes:
             typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
           replyStage: parseTumpaReplyStage(body?.replyStage),
+          knownDays,
           turns: normalizedTurns,
         });
 
@@ -1354,6 +1361,27 @@ async function startServer(): Promise<void> {
       });
     },
   );
+
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol || 'https';
+    const host = req.get('host') || 'localhost:3000';
+    const origin = `${proto}://${host}`;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol || 'https';
+    const host = req.get('host') || 'localhost:3000';
+    const origin = `${proto}://${host}`;
+    const lastmod = new Date().toISOString().split('T')[0];
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`,
+    );
+  });
 
   const httpServer = http.createServer(app);
   const port = Number.parseInt(process.env.PORT ?? '3000', 10);

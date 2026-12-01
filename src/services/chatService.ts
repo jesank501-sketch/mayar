@@ -577,9 +577,11 @@ export async function requestAiPersonaReply(params: {
   }>;
   customPersonaNotes?: string;
   replyStage?: TumpaReplyStage;
+  knownDays?: number;
   signal?: AbortSignal;
 }): Promise<AiPersonaReplyResult> {
-  const { user, threadId, clientName, messages, customPersonaNotes, replyStage, signal } = params;
+  const { user, threadId, clientName, messages, customPersonaNotes, replyStage, knownDays, signal } =
+    params;
   if (signal?.aborted) {
     return { replyText: null, aborted: true };
   }
@@ -597,7 +599,7 @@ export async function requestAiPersonaReply(params: {
   const timeoutId = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 45_000);
+  }, 95_000);
 
   const configuredBase = getAiApiBase();
   const primaryApiUrl = `${configuredBase}/api/ai/chat-reply`;
@@ -606,6 +608,9 @@ export async function requestAiPersonaReply(params: {
     clientName,
     customPersonaNotes: customPersonaNotes ?? '',
     ...(replyStage ? { replyStage } : {}),
+    ...(typeof knownDays === 'number' && Number.isFinite(knownDays)
+      ? { knownDays: Math.max(0, Math.floor(knownDays)) }
+      : {}),
     messages: messages.slice(-14),
   });
 

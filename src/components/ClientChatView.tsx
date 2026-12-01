@@ -73,6 +73,7 @@ import {
   syncExistingPushSubscription,
   watchServiceWorkerControllerForPush,
 } from '../utils/pushNotifications';
+import { ADSTERRA_BANNERS, AdsterraBanner } from './AdsterraAds';
 import { Avatar } from './Avatar';
 import { ChatComposer } from './ChatComposer';
 import { MediaGalleryPanel } from './MediaGalleryPanel';
@@ -102,10 +103,8 @@ type TimelineItem =
   | { kind: 'message'; sortMs: number; data: ChatMessage }
   | { kind: 'broadcast'; sortMs: number; data: BroadcastMessage };
 
-const FIRST_THREE_REPLY_DELAY_MS = 15_000;
-const FIRST_THREE_TYPING_START_MS = 2_500;
-const EXTENDED_REPLY_DELAY_MS = 30_000;
-const EXTENDED_TYPING_START_MS = 5_000;
+const AI_REPLY_DELAY_MS = 20_000;
+const AI_TYPING_START_MS = 12_000;
 
 interface AiCadenceState {
   activeReplies: number;
@@ -119,21 +118,14 @@ function createDefaultAiCadenceState(): AiCadenceState {
   };
 }
 
-function getHumanReplyTiming(activeReplies: number): {
+function getHumanReplyTiming(_activeReplies: number): {
   targetDelayMs: number;
   typingStartDelayMs: number;
 } {
-  // First 3 AI replies (index 0, 1, 2): 15s to hook the visitor promptly.
-  // Replies 4-8 (index 3..7, next 5 replies) and ongoing replies: 30s so it feels genuinely human.
-  if (activeReplies < 3) {
-    return {
-      targetDelayMs: FIRST_THREE_REPLY_DELAY_MS,
-      typingStartDelayMs: FIRST_THREE_TYPING_START_MS,
-    };
-  }
+  // Reply after 20s; keep writing logo OFF for the first 12s and show it for the final 8s.
   return {
-    targetDelayMs: EXTENDED_REPLY_DELAY_MS,
-    typingStartDelayMs: EXTENDED_TYPING_START_MS,
+    targetDelayMs: AI_REPLY_DELAY_MS,
+    typingStartDelayMs: AI_TYPING_START_MS,
   };
 }
 
@@ -899,6 +891,20 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
         }
       }, params.typingDelayMs);
 
+      const authCreatedMs = user.metadata?.creationTime
+        ? Date.parse(user.metadata.creationTime)
+        : NaN;
+      const threadCreatedMs =
+        thread?.createdAt && typeof thread.createdAt.toMillis === 'function'
+          ? thread.createdAt.toMillis()
+          : Number.isFinite(authCreatedMs)
+            ? authCreatedMs
+            : Date.now();
+      const clientKnownDays = Math.max(
+        0,
+        Math.floor((Date.now() - threadCreatedMs) / 86_400_000),
+      );
+
       const execute = () => {
         if (controller.signal.aborted || aiRequestSeqRef.current !== seq) return;
 
@@ -911,6 +917,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               messages: params.historySnapshot,
               customPersonaNotes: settingsRef.current.aiPersonaNotes,
               replyStage: params.replyStage,
+              knownDays: clientKnownDays,
               signal: controller.signal,
             });
 
@@ -931,6 +938,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
                 messages: params.historySnapshot,
                 customPersonaNotes: settingsRef.current.aiPersonaNotes,
                 replyStage: params.replyStage,
+                knownDays: clientKnownDays,
                 signal: controller.signal,
               });
               if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
@@ -939,6 +947,25 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
             }
 
             if (aiResult.replyText) {
+              const typingWaitMs = Math.max(
+                0,
+                messageSentAt + params.typingDelayMs - Date.now(),
+              );
+              if (typingWaitMs > 0) {
+                const stillWaitingTyping = await waitAbortAware(
+                  typingWaitMs,
+                  controller.signal,
+                );
+                if (
+                  !stillWaitingTyping ||
+                  controller.signal.aborted ||
+                  aiRequestSeqRef.current !== seq ||
+                  latestAdminMsgIdRef.current !== params.fallbackAdminId
+                ) {
+                  return;
+                }
+              }
+
               if (aiTypingDelayTimerRef.current) {
                 window.clearTimeout(aiTypingDelayTimerRef.current);
                 aiTypingDelayTimerRef.current = null;
@@ -1138,6 +1165,20 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
     setAiErrorNotice(null);
     setIsAiTyping(true);
 
+    const authCreatedMs = user.metadata?.creationTime
+      ? Date.parse(user.metadata.creationTime)
+      : NaN;
+    const threadCreatedMs =
+      thread?.createdAt && typeof thread.createdAt.toMillis === 'function'
+        ? thread.createdAt.toMillis()
+        : Number.isFinite(authCreatedMs)
+          ? authCreatedMs
+          : Date.now();
+    const clientKnownDays = Math.max(
+      0,
+      Math.floor((Date.now() - threadCreatedMs) / 86_400_000),
+    );
+
     void (async () => {
       try {
         const aiResult = await requestAiPersonaReply({
@@ -1147,6 +1188,7 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
           messages: saved.history,
           customPersonaNotes: settingsRef.current.aiPersonaNotes,
           replyStage: saved.replyStage,
+          knownDays: clientKnownDays,
           signal: controller.signal,
         });
         if (controller.signal.aborted || aiResult.aborted || aiRequestSeqRef.current !== seq) {
@@ -1937,6 +1979,21 @@ export const ClientChatView: React.FC<ClientChatViewProps> = ({
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+          )}
+
+          {activeTab === 'all' && (
+            <div
+              className={`px-2 py-1 border-b bg-white/95 shrink-0 flex items-center justify-center ${
+                romanticMode ? 'border-rose-100/70' : 'border-[#E4E6EB]/70'
+              }`}
+            >
+              <AdsterraBanner
+                bannerKey={ADSTERRA_BANNERS.BANNER_320x50.key}
+                width={ADSTERRA_BANNERS.BANNER_320x50.width}
+                height={ADSTERRA_BANNERS.BANNER_320x50.height}
+                title="Sponsored Banner"
+              />
             </div>
           )}
 

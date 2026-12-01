@@ -3039,8 +3039,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </h2>
                     <p className="text-[11px] text-[#65676B] mt-0.5">
                       {lang === 'bn'
-                        ? 'অটো-রিপ্লাই সর্বদা সুরক্ষিত ও চালু রাখা আছে — প্রথম ৩টি মেসেজে ১৫ সেকেন্ড ও পরের মেসেজগুলোতে ৩০ সেকেন্ড পর মানবিকভাবে উত্তর দেবে।'
-                        : 'Auto-reply is permanently protected ON — replies naturally at 15s for messages 1–3 and 30s afterward.'}
+                        ? 'অটো-রিপ্লাই সর্বদা সুরক্ষিত ও চালু রাখা আছে — প্রতি মেসেজে ২০ সেকেন্ড পর (১২ সেকেন্ড পর রাইটিং লোগো) মানবিকভাবে উত্তর দেবে।'
+                        : 'Auto-reply is permanently protected ON — replies naturally after 20s (writing indicator starts at 12s).'}
                     </p>
                   </div>
                   <span className="px-3 py-1.5 text-xs font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 shrink-0">

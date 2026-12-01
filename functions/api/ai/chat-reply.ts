@@ -59,6 +59,7 @@ export async function onRequestPost(context: CloudflareAiReplyContext): Promise<
       clientName?: unknown;
       customPersonaNotes?: unknown;
       replyStage?: unknown;
+      knownDays?: unknown;
       messages?: ChatTurnInput[];
     } | null;
 
@@ -99,12 +100,18 @@ export async function onRequestPost(context: CloudflareAiReplyContext): Promise<
       });
     }
 
+    const knownDays =
+      typeof body?.knownDays === 'number' && Number.isFinite(body.knownDays)
+        ? Math.max(0, Math.min(3650, Math.floor(body.knownDays)))
+        : 0;
+
     const replyText = await generateTumpaChatReply({
       apiKey,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
       replyStage: parseTumpaReplyStage(body?.replyStage),
+      knownDays,
       turns: normalizedTurns,
     });
 

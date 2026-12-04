@@ -381,7 +381,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const gateBlockedMessage =
     lang === 'bn'
       ? `পরবর্তী মেসেজ পাঠাতে ডানের "লিংক ওপেন করুন" বাটনে ক্লিক করে লিংকটিতে অন্তত ${minStaySeconds} সেকেন্ড থাকুন।`
-      : `Please click "Open Link" and stay on the page for at least ${minStaySeconds}s to continue.`;
+      : `Poroborti message pathate "Link Open Korun" button-e click kore link-e ontoto ${minStaySeconds} second thakun.`;
 
   const handleOpenSponsoredLinkClick = () => {
     setErrorMsg(null);
@@ -420,7 +420,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setUploadingLabel(
         lang === 'bn'
           ? 'একক নারী কণ্ঠে রূপান্তর হচ্ছে...'
-          : 'Converting to unified female voice...',
+          : 'Ekok nari konthe rupantor hochhe...',
       );
       try {
         const converted = await convertVoiceToGoogleFemaleVoice({
@@ -442,7 +442,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       }
     }
 
-    setUploadingLabel(lang === 'bn' ? 'ভয়েস পাঠানো হচ্ছে...' : 'Sending voice note...');
+    setUploadingLabel(lang === 'bn' ? 'ভয়েস পাঠানো হচ্ছে...' : 'Voice pathano hochhe...');
     const uploaded = await uploadAudioWithFallback({
       file: blob,
       mimeType: rawMime,
@@ -482,7 +482,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           ? errDetail
           : lang === 'bn'
             ? 'মেসেজ পাঠানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
-            : 'Failed to send message. Please try again.',
+            : 'Message pathano jayni. Abar try korun.',
       );
     } finally {
       setSending(false);
@@ -503,8 +503,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             ? 'ভিডিও ফাইল সর্বোচ্চ ২০০ মেগাবাইট হতে পারবে।'
             : 'ছবি ফাইল সর্বোচ্চ ১৫ মেগাবাইট হতে পারবে।'
           : isVideo
-            ? 'Video file must be under 200 MB.'
-            : 'Image file must be under 15 MB.',
+            ? 'Video file sorbochho 200 MB hote parbe.'
+            : 'Chobi file sorbochho 15 MB hote parbe.',
       );
       return;
     }
@@ -516,8 +516,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           ? 'ভিডিও আপলোড হচ্ছে...'
           : 'ছবি প্রস্তুত করে পাঠানো হচ্ছে...'
         : isVideo
-          ? 'Uploading video...'
-          : 'Preparing & sending photo...',
+          ? 'Video upload hochhe...'
+          : 'Chobi prostut kore pathano hochhe...',
     );
 
     try {
@@ -544,7 +544,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             setUploadingLabel(
               lang === 'bn'
                 ? `ভিডিও আপলোড হচ্ছে... ${pct}%`
-                : `Uploading video... ${pct}%`,
+                : `Video upload hochhe... ${pct}%`,
             );
           },
         });
@@ -562,7 +562,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           ? err.message
           : lang === 'bn'
             ? 'ফাইল আপলোড ব্যর্থ হয়েছে।'
-            : 'Media upload failed.',
+            : 'File upload byartho hoyeche.',
       );
     } finally {
       setUploadingLabel(null);
@@ -574,7 +574,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setErrorMsg(
         lang === 'bn'
           ? 'ভিডিও ফাইল সর্বোচ্চ ২০০ মেগাবাইট হতে পারবে।'
-          : 'Video file must be under 200 MB.',
+          : 'Video file sorbochho 200 MB hote parbe.',
       );
       return;
     }
@@ -609,7 +609,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setErrorMsg(
         lang === 'bn'
           ? 'দয়া করে সঠিক ছবি (JPG/PNG/WebP) বা ভিডিও (MP4/WebM/MOV) ফাইল নির্বাচন করুন।'
-          : 'Please choose a valid image (JPG/PNG/WebP) or video (MP4/WebM/MOV) file.',
+          : 'Doya kore sothik chobi (JPG/PNG/WebP) ba video (MP4/WebM/MOV) file bachun.',
       );
       return;
     }
@@ -665,7 +665,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         setErrorMsg(
           lang === 'bn'
             ? 'অডিও ফাইল সর্বোচ্চ ১৫ মেগাবাইট হতে পারবে।'
-            : 'Audio file must be under 15 MB.',
+            : 'Audio file sorbochho 15 MB hote parbe.',
         );
         return;
       }
@@ -679,7 +679,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             ? err.message
             : lang === 'bn'
               ? 'অডিও পাঠানো ব্যর্থ হয়েছে।'
-              : 'Audio upload failed.',
+              : 'Audio pathano byartho hoyeche.',
         );
       } finally {
         setUploadingLabel(null);
@@ -690,7 +690,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     setErrorMsg(
       lang === 'bn'
         ? 'নির্বাচিত ফাইলটি ভিডিও, ছবি বা অডিও ফরম্যাটের নয়। অনুগ্রহ করে ডাউনলোড করা ভিডিও, ছবি বা অডিও ফাইল দিন।'
-        : 'Selected file is not a recognized video, photo, or audio file.',
+        : 'Nirbachito file-ti video, chobi ba audio format-er noy.',
     );
   };
 
@@ -708,7 +708,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setErrorMsg(
         lang === 'bn'
           ? 'দয়া করে একটি অডিও ফাইল (MP3/WAV/M4A/OGG) নির্বাচন করুন।'
-          : 'Please choose a valid audio file.',
+          : 'Doya kore ekti audio file (MP3/WAV/M4A/OGG) bachun.',
       );
       return;
     }
@@ -717,7 +717,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setErrorMsg(
         lang === 'bn'
           ? 'অডিও ফাইল সর্বোচ্চ ১৫ মেগাবাইট হতে পারবে।'
-          : 'Audio file must be under 15 MB.',
+          : 'Audio file sorbochho 15 MB hote parbe.',
       );
       return;
     }
@@ -732,7 +732,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           ? err.message
           : lang === 'bn'
             ? 'অডিও পাঠানো ব্যর্থ হয়েছে।'
-            : 'Audio upload failed.',
+            : 'Audio pathano byartho hoyeche.',
       );
     } finally {
       setUploadingLabel(null);
@@ -787,7 +787,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             setErrorMsg(
               lang === 'bn'
                 ? 'ভয়েস রেকর্ড খুব ছোট বা খালি ছিল। অন্তত ১-২ সেকেন্ড কথা বলে পাঠান।'
-                : 'Recorded voice was too short. Please speak for 1-2 seconds.',
+                : 'Voice record khub choto ba khali chilo. Ontoto 1-2 second kotha bole pathan.',
             );
           }
           return;
@@ -805,7 +805,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ? err.message
               : lang === 'bn'
                 ? 'ভয়েস মেসেজ পাঠানো যায়নি।'
-                : 'Could not send voice note.',
+                : 'Voice message pathano jayni.',
           );
         } finally {
           setUploadingLabel(null);
@@ -925,7 +925,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             setErrorMsg(
               lang === 'bn'
                 ? 'ভয়েস রেকর্ড খুব ছোট বা খালি ছিল। অনুগ্রহ করে অন্তত ১-২ সেকেন্ড কথা বলে পাঠান।'
-                : 'Recorded voice was too short. Please speak for at least 1-2 seconds.',
+                : 'Voice record khub choto ba khali chilo. Ontoto 1-2 second kotha bole pathan.',
             );
             return;
           }
@@ -938,7 +938,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 ? err.message
                 : lang === 'bn'
                   ? 'ভয়েস মেসেজ পাঠানো যায়নি।'
-                  : 'Could not send voice note.',
+                  : 'Voice message pathano jayni.',
             );
           } finally {
             setUploadingLabel(null);
@@ -997,7 +997,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setErrorMsg(
         lang === 'bn'
           ? 'সঠিক https:// ছবি, ভিডিও বা অডিও লিংক দিন।'
-          : 'Please enter a valid https:// media URL.',
+          : 'Sothik https:// chobi, video ba audio link din.',
       );
       return;
     }
@@ -1025,7 +1025,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           ? err.message
           : lang === 'bn'
             ? 'মিডিয়া লিংক পাঠানো যায়নি। আবার চেষ্টা করুন।'
-            : 'Could not share media link. Please try again.',
+            : 'Media link pathano jayni. Abar try korun.',
       );
     } finally {
       setSending(false);
@@ -1045,14 +1045,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setErrorMsg(
         lang === 'bn'
           ? 'ভয়েসে রূপান্তরের জন্য লেখা সর্বোচ্চ ১০০০ অক্ষরের মধ্যে রাখুন।'
-          : 'Text for female voice generation must be 1000 characters or fewer.',
+          : 'Voice-e rupantorer jonno lekha sorbochho 1000 okkhorer moddhe rakhun.',
       );
       return;
     }
 
     setErrorMsg(null);
     setUploadingLabel(
-      lang === 'bn' ? 'একক নারী কণ্ঠ তৈরি হচ্ছে...' : 'Generating unified female voice...',
+      lang === 'bn' ? 'একক নারী কণ্ঠ তৈরি হচ্ছে...' : 'Ekok nari kontho toiri hochhe...',
     );
     try {
       const generated = await generateGoogleFemaleVoiceFromText({
@@ -1073,7 +1073,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         setErrorMsg(
           lang === 'bn'
             ? 'টেক্সট-টু-নারী-কণ্ঠ AI ফিচারটি শুধু ফুল-স্ট্যাক সার্ভারে চলে। সাধারণ টেক্সট অথবা "ভয়েস" বাটন দিয়ে সরাসরি ভয়েস পাঠান।'
-            : 'Text-to-female-voice requires the Node backend. Send text directly or record voice using the Mic button.',
+            : 'Ei voice feature server-e chole. Sadharon text ba "Voice" button diye sorasori voice pathan.',
         );
       } else {
         setErrorMsg(
@@ -1081,7 +1081,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             ? err.message
             : lang === 'bn'
               ? 'নারী কণ্ঠ তৈরি করা যায়নি।'
-              : 'Could not generate female voice.',
+              : 'Nari kontho toiri kora jayni.',
         );
       }
     } finally {
@@ -1135,7 +1135,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 <span className="truncate">
                   {lang === 'bn'
                     ? `${replyingTo.senderName}-এর মেসেজে রিপ্লাই`
-                    : `Replying to ${replyingTo.senderName}`}
+                    : `${replyingTo.senderName}-er message-e reply`}
                 </span>
               </p>
               <p className="text-xs text-[#65676B] truncate mt-0.5">
@@ -1144,20 +1144,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   : replyingTo.messageType === 'image'
                     ? lang === 'bn'
                       ? '📷 ছবি'
-                      : '📷 Photo'
+                      : '📷 Chobi'
                     : replyingTo.messageType === 'video'
                       ? lang === 'bn'
                         ? '🎬 ভিডিও'
                         : '🎬 Video'
                       : lang === 'bn'
                         ? '🎤 ভয়েস মেসেজ'
-                        : '🎤 Voice note'}
+                        : '🎤 Voice message'}
               </p>
             </div>
             <button
               type="button"
               onClick={onCancelReply}
-              aria-label={lang === 'bn' ? 'রিপ্লাই বাতিল করুন' : 'Cancel reply'}
+              aria-label={lang === 'bn' ? 'রিপ্লাই বাতিল করুন' : 'Reply batil korun'}
               className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#65676B] hover:text-[#050505] hover:bg-white/80 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
@@ -1178,18 +1178,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 {visitState.completing
                   ? lang === 'bn'
                     ? '২০ সেকেন্ড সম্পন্ন! চ্যাট আনলক হচ্ছে...'
-                    : 'Stay verified! Unlocking chat...'
+                    : '20 second somponno! Chat unlock hochhe...'
                   : visitState.returnedEarly
                     ? lang === 'bn'
                       ? `লিংকে অন্তত ${minStaySeconds} সেকেন্ড থাকতে হবে — হয়েছে ${staySecondsDone}/${minStaySeconds} সেকেন্ড। বাকি ${staySecondsRemaining} সেকেন্ড থাকতে আবার লিংক ওপেন করুন।`
-                      : `Must stay ${minStaySeconds}s on link — ${staySecondsDone}/${minStaySeconds}s completed. Re-open link for remaining ${staySecondsRemaining}s.`
+                      : `Link-e ontoto ${minStaySeconds}s thakte hobe — hoyeche ${staySecondsDone}/${minStaySeconds}s. Baki ${staySecondsRemaining}s thakte abar link open korun.`
                     : visitState.active
                       ? lang === 'bn'
                         ? `লিংকে থাকুন: ${staySecondsDone}/${minStaySeconds} সেকেন্ড সম্পন্ন (${staySecondsRemaining} সেকেন্ড বাকি)`
-                        : `Stay on link tab: ${staySecondsDone}/${minStaySeconds}s (${staySecondsRemaining}s left)`
+                        : `Link-e thakun: ${staySecondsDone}/${minStaySeconds}s somponno (${staySecondsRemaining}s baki)`
                       : lang === 'bn'
                         ? `${sponsoredGate.messagesSentInCycle}/${sponsoredGate.messagesBeforeLink} মেসেজ হয়েছে — নিচের "লিংক ওপেন করুন" বাটনে ক্লিক করে লিংকে অন্তত ${minStaySeconds} সেকেন্ড থাকুন।`
-                        : `${sponsoredGate.messagesSentInCycle}/${sponsoredGate.messagesBeforeLink} messages reached — open the link below and stay ${minStaySeconds}s to continue.`}
+                        : `${sponsoredGate.messagesSentInCycle}/${sponsoredGate.messagesBeforeLink} message hoyeche — "Link Open Korun" button-e click kore ontoto ${minStaySeconds}s thakun.`}
               </span>
             </div>
             <span className="text-[11px] font-mono text-amber-800 bg-white/90 border border-amber-200 px-2 py-0.5 rounded-lg truncate max-w-[180px]">
@@ -1208,8 +1208,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={() => picVideoInputRef.current?.click()}
                 disabled={Boolean(uploadingLabel)}
-                title={lang === 'bn' ? 'ছবি পাঠান' : 'Send Photo'}
-                aria-label={lang === 'bn' ? 'ছবি পাঠান' : 'Send Photo'}
+                title={lang === 'bn' ? 'ছবি পাঠান' : 'Chobi Pathan'}
+                aria-label={lang === 'bn' ? 'ছবি পাঠান' : 'Chobi Pathan'}
                 className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
                   romanticMode
                     ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
@@ -1219,7 +1219,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 <ImageIcon
                   className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
                 />
-                <span>{lang === 'bn' ? 'ছবি' : 'Photo'}</span>
+                <span>{lang === 'bn' ? 'ছবি' : 'Chobi'}</span>
               </button>
 
               <button
@@ -1229,9 +1229,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 title={
                   lang === 'bn'
                     ? 'গ্যালারি থেকে ভিডিও পাঠান (২০০ মেগাবাইট পর্যন্ত)'
-                    : 'Send Video from Gallery (up to 200 MB)'
+                    : 'Gallery theke video pathan (200 MB porjonto)'
                 }
-                aria-label={lang === 'bn' ? 'ভিডিও পাঠান' : 'Send Video'}
+                aria-label={lang === 'bn' ? 'ভিডিও পাঠান' : 'Video Pathan'}
                 className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
                   romanticMode
                     ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
@@ -1251,12 +1251,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 title={
                   lang === 'bn'
                     ? 'ফোনের ফাইল ম্যানেজার বা Downloads থেকে ডাউনলোড করা রিয়েল ভিডিও দেখুন ও পাঠান'
-                    : 'Pick downloaded video from Phone File Manager / Downloads'
+                    : 'Phone File Manager ba Downloads theke video pathan'
                 }
                 aria-label={
                   lang === 'bn'
                     ? 'ফাইল থেকে ডাউনলোড করা ভিডিও পাঠান'
-                    : 'Send Video from File Manager'
+                    : 'File theke video pathan'
                 }
                 className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
                   romanticMode
@@ -1277,12 +1277,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 title={
                   lang === 'bn'
                     ? 'বিল্ট-ইন ভিডিও প্লেয়ার দিয়ে ফোনের ভিডিও দেখুন ও সরাসরি পাঠান'
-                    : 'Watch phone video in built-in Video Player and send'
+                    : 'Video player diye video dekhe pathan'
                 }
                 aria-label={
                   lang === 'bn'
                     ? 'ভিডিও প্লেয়ার চালু করুন'
-                    : 'Open Video Player'
+                    : 'Video Player chalu korun'
                 }
                 className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 transition-colors cursor-pointer shrink-0 ${
                   romanticMode
@@ -1300,8 +1300,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={() => void startVoiceRecording()}
                 disabled={Boolean(uploadingLabel)}
-                title={lang === 'bn' ? 'ভয়েস রেকর্ড করে পাঠান' : 'Record Voice Note'}
-                aria-label={lang === 'bn' ? 'ভয়েস রেকর্ড করুন' : 'Record Voice Note'}
+                title={lang === 'bn' ? 'ভয়েস রেকর্ড করে পাঠান' : 'Voice record kore pathan'}
+                aria-label={lang === 'bn' ? 'ভয়েস রেকর্ড করুন' : 'Voice record korun'}
                 className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
                   romanticMode
                     ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
@@ -1318,8 +1318,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={() => audioInputRef.current?.click()}
                 disabled={Boolean(uploadingLabel)}
-                title={lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Upload Audio File'}
-                aria-label={lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Upload Audio File'}
+                title={lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Audio file pathan'}
+                aria-label={lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Audio file pathan'}
                 className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium active:scale-95 transition-colors cursor-pointer shrink-0 ${
                   romanticMode
                     ? 'text-[#2D161E] bg-[#FDF2F5] hover:bg-rose-100/80'
@@ -1336,8 +1336,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={() => setShowLinkInput((prev) => !prev)}
                 disabled={Boolean(uploadingLabel)}
-                title={lang === 'bn' ? 'মিডিয়া লিংক শেয়ার করুন' : 'Share Media Link'}
-                aria-label={lang === 'bn' ? 'মিডিয়া লিংক শেয়ার করুন' : 'Share Media Link'}
+                title={lang === 'bn' ? 'মিডিয়া লিংক শেয়ার করুন' : 'Media link share korun'}
+                aria-label={lang === 'bn' ? 'মিডিয়া লিংক শেয়ার করুন' : 'Media link share korun'}
                 className={`min-h-[36px] px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                   showLinkInput
                     ? romanticMode
@@ -1370,10 +1370,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   {femaleVoiceEnabled
                     ? lang === 'bn'
                       ? 'নারী কণ্ঠ: চালু'
-                      : 'Female Voice: ON'
+                      : 'Nari Kontho: ON'
                     : lang === 'bn'
                       ? 'নারী কণ্ঠ: বন্ধ'
-                      : 'Female Voice: OFF'}
+                      : 'Nari Kontho: OFF'}
                 </span>
               </button>
             )}
@@ -1399,7 +1399,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     : 'text-[#65676B]'
                 }`}
               >
-                {lang === 'bn' ? 'ছবি' : 'Photo'}
+                {lang === 'bn' ? 'ছবি' : 'Chobi'}
               </button>
               <button
                 type="button"
@@ -1499,7 +1499,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   ? enableFemaleVoiceOption && femaleVoiceEnabled
                     ? 'নারী কণ্ঠে রেকর্ড'
                     : 'ভয়েস রেকর্ড চলছে'
-                  : 'Recording'}{' '}
+                  : 'Voice record cholche'}{' '}
                 · <span className="font-mono-tabular">{formatDuration(recordSeconds)}</span>
               </span>
             </div>
@@ -1509,7 +1509,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 onClick={() => stopVoiceRecording(true)}
                 className="min-h-[44px] px-3 py-2 text-xs font-medium text-[#050505] bg-white border border-slate-200 hover:bg-slate-50 rounded-full cursor-pointer"
               >
-                {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                {lang === 'bn' ? 'বাতিল' : 'Batil'}
               </button>
               <button
                 type="button"
@@ -1517,7 +1517,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-full cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
-                <span>{lang === 'bn' ? 'পাঠান' : 'Send'}</span>
+                <span>{lang === 'bn' ? 'পাঠান' : 'Pathan'}</span>
               </button>
             </div>
           </div>
@@ -1554,10 +1554,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 title={
                   lang === 'bn'
                     ? 'লেখাটি একক নারী কণ্ঠে ভয়েস মেসেজ হিসেবে পাঠান'
-                    : 'Send text as unified female voice note'
+                    : 'Lekhati nari konthe voice hishebe pathan'
                 }
                 aria-label={
-                  lang === 'bn' ? 'নারী কণ্ঠে পাঠান' : 'Send as female voice'
+                  lang === 'bn' ? 'নারী কণ্ঠে পাঠান' : 'Nari konthe pathan'
                 }
                 className={`min-h-[44px] min-w-[44px] px-3 inline-flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
                   romanticMode
@@ -1567,7 +1567,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               >
                 <Volume2 className="w-4 h-4" />
                 <span className="hidden lg:inline">
-                  {lang === 'bn' ? 'ভয়েসে পাঠান' : 'Speak'}
+                  {lang === 'bn' ? 'ভয়েসে পাঠান' : 'Voice Pathan'}
                 </span>
               </button>
             )}
@@ -1579,7 +1579,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 rel="noopener noreferrer"
                 onClick={handleOpenSponsoredLinkClick}
                 aria-label={
-                  lang === 'bn' ? 'স্পন্সরড লিংক ওপেন করুন' : 'Open Sponsored Link'
+                  lang === 'bn' ? 'স্পন্সরড লিংক ওপেন করুন' : 'Sponsored Link Open Korun'
                 }
                 className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold transition-colors shrink-0 cursor-pointer shadow-xs active:scale-95"
               >
@@ -1588,17 +1588,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   {visitState.active && staySecondsRemaining > 0
                     ? lang === 'bn'
                       ? `লিংক ওপেন (${staySecondsRemaining}সে)`
-                      : `Open (${staySecondsRemaining}s)`
+                      : `Link Open (${staySecondsRemaining}s)`
                     : lang === 'bn'
                       ? 'লিংক ওপেন করুন'
-                      : 'Open Link'}
+                      : 'Link Open Korun'}
                 </span>
               </a>
             ) : (
               <button
                 type="submit"
                 disabled={!draft.trim() || sending || Boolean(uploadingLabel)}
-                aria-label={lang === 'bn' ? 'পাঠান' : 'Send'}
+                aria-label={lang === 'bn' ? 'পাঠান' : 'Pathan'}
                 className={`min-h-[44px] min-w-[44px] px-3.5 sm:px-4 inline-flex items-center justify-center gap-1.5 rounded-full text-white text-sm font-semibold transition-all shrink-0 cursor-pointer active:scale-95 disabled:bg-[#E4E6EB] disabled:text-[#BCC0C4] disabled:from-transparent disabled:via-transparent disabled:to-transparent ${
                   romanticMode
                     ? 'bg-gradient-to-r from-[#E11D48] via-[#DB2777] to-[#7C3AED] hover:opacity-95'
@@ -1606,7 +1606,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 }`}
               >
                 <Send className="w-4 h-4" />
-                <span className="hidden sm:inline">{lang === 'bn' ? 'পাঠান' : 'Send'}</span>
+                <span className="hidden sm:inline">{lang === 'bn' ? 'পাঠান' : 'Pathan'}</span>
               </button>
             )}
           </form>
@@ -1626,27 +1626,27 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   <h3 className="text-base font-bold text-slate-900">
                     {lang === 'bn'
                       ? 'মাইক্রোফোন অনুমতি প্রয়োজন'
-                      : 'Microphone Permission Required'}
+                      : 'Microphone Onuboti Proyojon'}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {micPermReason === 'unavailable'
                       ? lang === 'bn'
                         ? 'ডিভাইসে মাইক্রোফোন খুঁজে পাওয়া যায়নি'
-                        : 'No microphone device detected'
+                        : 'Device-e microphone pawa jayni'
                       : micPermReason === 'unsupported'
                         ? lang === 'bn'
                           ? 'এই ব্রাউজারে লাইভ রেকর্ডার অনুমোদিত নয়'
-                          : 'Live mic recording blocked or unsupported'
+                          : 'Ei browser-e live recorder support kore na'
                         : lang === 'bn'
                           ? 'ভয়েস মেসেজ পাঠাতে মাইক্রোফোন চালু করুন'
-                          : 'Allow microphone access to send voice messages'}
+                          : 'Voice message pathate microphone chalu korun'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMicPermPopupOpen(false)}
-                aria-label="Close"
+                aria-label="Bondho korun"
                 className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1658,24 +1658,24 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 <p>
                   {lang === 'bn'
                     ? 'আপনার ফোনের মাইক্রোফোন চালু আছে কিনা দেখুন অথবা সরাসরি নিচের "অডিও ফাইল আপলোড করুন" বাটনে ক্লিক করে যেকোনো অডিও পাঠান।'
-                    : 'Please verify your microphone is connected, or upload a recorded audio file directly below.'}
+                    : 'Phone-er microphone chalu ache kina dekhun athoba nicher button theke audio file pathan.'}
                 </p>
               ) : (
                 <>
                   <p className="font-semibold text-slate-800">
                     {lang === 'bn'
                       ? 'অনুমতি দেওয়ার সহজ নিয়ম:'
-                      : 'How to enable microphone permission:'}
+                      : 'Permission dewar sohoj niyom:'}
                   </p>
                   <p>
                     {lang === 'bn'
                       ? '১. ব্রাউজারের উপরে থাকা তালা (Lock) বা সেটিংস আইকনে ক্লিক করুন।'
-                      : '1. Tap the Lock / Site Settings icon in the browser address bar.'}
+                      : '1. Browser-er upore Lock ba Settings icon-e click korun.'}
                   </p>
                   <p>
                     {lang === 'bn'
                       ? '২. Microphone অপশনটি "Allow" করে দিয়ে নিচের "আবার চেষ্টা করুন" বাটনে ক্লিক করুন।'
-                      : '2. Set Microphone to "Allow", then tap "Retry Microphone" below.'}
+                      : '2. Microphone "Allow" kore nicher "Abar Mic Try Korun" button-e click korun.'}
                   </p>
                 </>
               )}
@@ -1691,7 +1691,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'আবার মাইক চেষ্টা করুন' : 'Retry Microphone'}</span>
+                <span>{lang === 'bn' ? 'আবার মাইক চেষ্টা করুন' : 'Abar Mic Try Korun'}</span>
               </button>
 
               <button
@@ -1703,7 +1703,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-medium cursor-pointer"
               >
                 <FileAudio className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Upload Audio File'}</span>
+                <span>{lang === 'bn' ? 'অডিও ফাইল পাঠান' : 'Audio File Pathan'}</span>
               </button>
             </div>
           </div>
@@ -1713,12 +1713,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         open={Boolean(pendingVideoPreview)}
         onClose={() => setPendingVideoPreview(null)}
         srcUrl={pendingVideoPreview?.objectUrl ?? ''}
-        title={lang === 'bn' ? 'ভিডিও প্লেয়ার ও প্রিভিউ' : 'Video Player & Preview'}
+        title={lang === 'bn' ? 'ভিডিও প্লেয়ার ও প্রিভিউ' : 'Video Player o Preview'}
         subtitle={pendingVideoPreview?.subtitle}
         lang={lang}
         caption={draft}
         onCaptionChange={(val) => setDraft(val.slice(0, FIELD_LIMITS.MESSAGE_TEXT_MAX))}
-        sendLabel={lang === 'bn' ? 'ভিডিও পাঠান' : 'Send Video'}
+        sendLabel={lang === 'bn' ? 'ভিডিও পাঠান' : 'Video Pathan'}
         onPickAnotherFile={() => fileManagerInputRef.current?.click()}
         onConfirmSend={() => {
           if (!pendingVideoPreview) return;

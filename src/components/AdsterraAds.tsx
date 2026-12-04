@@ -24,6 +24,7 @@ interface AdsterraBannerProps {
   height: number;
   title?: string;
   className?: string;
+  onImpression?: () => void;
 }
 
 const SAFE_KEY_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -34,8 +35,16 @@ export const AdsterraBanner: React.FC<AdsterraBannerProps> = ({
   height,
   title = 'Sponsored Banner',
   className = '',
+  onImpression,
 }) => {
   const safeKey = SAFE_KEY_PATTERN.test(bannerKey) ? bannerKey : '';
+  const reportedRef = useRef(false);
+
+  useEffect(() => {
+    if (!safeKey || reportedRef.current) return;
+    reportedRef.current = true;
+    onImpression?.();
+  }, [safeKey, onImpression]);
 
   const srcDoc = useMemo(() => {
     if (!safeKey) return '';

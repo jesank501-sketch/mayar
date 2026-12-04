@@ -29,7 +29,7 @@ const GalleryPhotoThumb: React.FC<{ url: string; alt: string; lang: Language }> 
     return (
       <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-300 p-4 text-xs">
         <ImageOff className="w-6 h-6 text-slate-400" />
-        <span>{lang === 'bn' ? 'ছবি লোড হয়নি' : 'Could not load photo'}</span>
+        <span>{lang === 'bn' ? 'ছবি লোড হয়নি' : 'Chobi load hoyni'}</span>
         <button
           type="button"
           onClick={() => {
@@ -40,7 +40,7 @@ const GalleryPhotoThumb: React.FC<{ url: string; alt: string; lang: Language }> 
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white cursor-pointer"
         >
           <RefreshCw className="w-3 h-3" />
-          <span>{lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}</span>
+          <span>{lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Abar try korun'}</span>
         </button>
       </div>
     );
@@ -111,11 +111,11 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
             <h3 className="text-sm font-bold text-slate-900">
               {lang === 'bn'
                 ? 'শেয়ার করা ছবি ও ভিডিও'
-                : 'Shared Photos & Videos'}
+                : 'Share kora Chobi o Video'}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
               {mediaItems.length}{' '}
-              {lang === 'bn' ? 'টি ছবি ও ভিডিও' : 'photos & videos'}
+              {lang === 'bn' ? 'টি ছবি ও ভিডিও' : 'ti chobi o video'}
             </p>
           </div>
           {onClose && (
@@ -125,7 +125,7 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'চ্যাটে ফিরুন' : 'Back to Chat'}</span>
+              <span>{lang === 'bn' ? 'চ্যাটে ফিরুন' : 'Chat-e firun'}</span>
             </button>
           )}
         </div>
@@ -139,12 +139,12 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
             <p className="text-sm font-semibold text-slate-800">
               {lang === 'bn'
                 ? 'এখনো কোনো ছবি বা ভিডিও শেয়ার করা হয়নি'
-                : 'No photos or videos shared yet'}
+                : 'Ekhono kono chobi ba video share hoyni'}
             </p>
             <p className="text-xs text-slate-500">
               {lang === 'bn'
                 ? 'চ্যাটের নিচের ছবি/ভিডিও বাটন ব্যবহার করে পাঠালে সেগুলো একসাথে এই সেকশনে জমা থাকবে।'
-                : 'Any photos or videos sent in this chat will appear together in this section.'}
+                : 'Chat-er chobi/video button diye pathale segulo ekhane eksathe joma thakbe.'}
             </p>
           </div>
         ) : (
@@ -180,7 +180,7 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
                           (m.messageType === 'image'
                             ? lang === 'bn'
                               ? 'ছবি'
-                              : 'Photo'
+                              : 'Chobi'
                             : lang === 'bn'
                               ? 'ভিডিও'
                               : 'Video')}
@@ -194,12 +194,12 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
                               download={dl.filename}
                               target={dl.isExternal ? '_blank' : undefined}
                               rel={dl.isExternal ? 'noopener noreferrer' : undefined}
-                              aria-label={lang === 'bn' ? 'ডাউনলোড করুন' : 'Download'}
-                              title={lang === 'bn' ? 'ডাউনলোড করুন' : 'Download'}
+                              aria-label={lang === 'bn' ? 'ডাউনলোড করুন' : 'Download korun'}
+                              title={lang === 'bn' ? 'ডাউনলোড করুন' : 'Download korun'}
                               className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md cursor-pointer"
                             >
                               <Download className="w-3 h-3 shrink-0" />
-                              <span>{lang === 'bn' ? 'ডাউনলোড' : 'Save'}</span>
+                              <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
                             </a>
                           );
                         })()}
@@ -223,21 +223,21 @@ export const MediaGalleryPanel: React.FC<MediaGalleryPanelProps> = ({
                                 }}
                                 className="px-2 py-0.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer disabled:opacity-50"
                               >
-                                {lang === 'bn' ? 'মুছুন' : 'Delete'}
+                                {lang === 'bn' ? 'মুছুন' : 'Muchun'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmMsgId(null)}
                                 className="px-1.5 py-0.5 text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
                               >
-                                {lang === 'bn' ? 'না' : 'No'}
+                                {lang === 'bn' ? 'না' : 'Na'}
                               </button>
                             </div>
                           ) : (
                             <button
                               type="button"
                               onClick={() => setConfirmMsgId(m.id)}
-                              aria-label={lang === 'bn' ? 'মিডিয়া মুছুন' : 'Delete media'}
+                              aria-label={lang === 'bn' ? 'মিডিয়া মুছুন' : 'Media muchun'}
                               className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />

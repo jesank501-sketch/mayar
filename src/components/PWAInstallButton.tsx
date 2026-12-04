@@ -42,12 +42,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={() => void handleClick()}
-        aria-label={lang === 'bn' ? 'মোবাইল অ্যাপ ইনস্টল করুন' : 'Install Mobile App'}
+        aria-label={lang === 'bn' ? 'মোবাইল অ্যাপ ইনস্টল করুন' : 'Mobile App Install Korun'}
         className={buttonClasses}
       >
         <Download className="w-4 h-4 shrink-0" />
         <span className={variant === 'compact' ? 'hidden sm:inline' : ''}>
-          {lang === 'bn' ? 'অ্যাপ ইনস্টল করুন' : 'Install App'}
+          {lang === 'bn' ? 'অ্যাপ ইনস্টল করুন' : 'App Install Korun'}
         </span>
       </button>
 
@@ -74,13 +74,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 >
                   {lang === 'bn'
                     ? 'মোবাইলে অ্যাপ হিসেবে ইনস্টল করুন'
-                    : 'Install App on Your Phone'}
+                    : 'Mobile-e App Hishebe Install Korun'}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Bondho korun'}
                 className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -101,7 +101,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                       </>
                     ) : (
                       <>
-                        Tap the <strong>Share</strong> button in Safari&apos;s toolbar.
+                        Safari browser-er niche <strong>Share</strong> button-e tap korun.
                       </>
                     )}
                   </li>
@@ -112,14 +112,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                       </>
                     ) : (
                       <>
-                        Scroll down and tap <strong>Add to Home Screen</strong>.
+                        Niche scroll kore <strong>Add to Home Screen</strong> select korun.
                       </>
                     )}
                   </li>
                   <li>
                     {lang === 'bn'
                       ? 'উপরের Add বাটনে চাপলেই হোম স্ক্রিনে অ্যাপ আইকন চলে আসবে।'
-                      : 'Tap Add in the top corner to install it on your Home Screen.'}
+                      : 'Uporer Add button-e chaplei Home Screen-e app icon chole asbe.'}
                   </li>
                 </ol>
               ) : (
@@ -132,8 +132,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                       </>
                     ) : (
                       <>
-                        If opened inside Facebook, tap <strong>⋮</strong> and select{' '}
-                        <strong>Open in Chrome</strong>.
+                        Facebook app-er bhetor thakle <strong>⋮</strong> menu theke{' '}
+                        <strong>Open in Chrome</strong> chapun.
                       </>
                     )}
                   </li>
@@ -145,8 +145,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                       </>
                     ) : (
                       <>
-                        In Chrome, open the <strong>⋮</strong> menu and tap{' '}
-                        <strong>Install app</strong> or <strong>Add to Home screen</strong>.
+                        Chrome-er <strong>⋮</strong> menu theke{' '}
+                        <strong>Install app</strong> ba <strong>Add to Home screen</strong> tap korun.
                       </>
                     )}
                   </li>
@@ -158,7 +158,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 onClick={() => setShowGuide(false)}
                 className="w-full min-h-[44px] py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors cursor-pointer"
               >
-                {lang === 'bn' ? 'বুঝেছি' : 'Got it'}
+                {lang === 'bn' ? 'বুঝেছি' : 'Bujhechi'}
               </button>
             </div>
           </div>

@@ -12,13 +12,17 @@ import {
 } from 'firebase/firestore';
 import {
   ArrowLeft,
+  BarChart3,
   Bell,
   BellOff,
+  Bot,
+  BrainCircuit,
   Camera,
   Check,
   CheckCheck,
   CheckCircle2,
   Clock,
+  CreditCard,
   Edit3,
   ExternalLink,
   Eye,
@@ -29,11 +33,16 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  Plus,
   Reply,
   RotateCcw,
   Search,
   Settings,
+  Sparkles,
   Trash2,
+  TrendingUp,
+  UserCheck,
+  Users,
   Video,
   X,
 } from 'lucide-react';
@@ -42,17 +51,23 @@ import {
   adminAssignFirstLinkForUser,
   cleanupExpiredThreadMessages,
   createBroadcast,
+  createCustomGirlProfile,
   deleteChatMessage,
   deleteChatThread,
+  deleteCustomGirlProfile,
   editBroadcast,
+  getProfileIdFromThread,
+  getTodayDateKey,
   KEEP_RECENT_MESSAGES,
   MESSAGE_RETENTION_MS,
   removeBroadcast,
   requestAiPersonaReply,
+  saveBillingSettings,
   savePublicSettings,
   saveSponsoredLinksConfig,
   sendMessageAtomic,
   updateAdminPresence,
+  updateGirlProfile,
   updateThreadAdminState,
   updateUserProfilePhoto,
 } from '../services/chatService';
@@ -60,13 +75,17 @@ import {
   AdminPresence,
   AiChatMode,
   applyRomanticPreset,
+  BillingFeeSettings,
   BroadcastCategory,
   BroadcastMessage,
   ChatMessage,
   ChatThread,
   DEFAULT_AI_PERSONA_NOTES,
+  DEFAULT_BILLING_SETTINGS,
+  DEFAULT_GIRL_PROFILES,
   DEFAULT_PAGE_SETTINGS,
   FIELD_LIMITS,
+  GirlProfile,
   Language,
   MessageType,
   PresenceMode,
@@ -74,6 +93,7 @@ import {
   ReplyTarget,
   ROMANTIC_TUMPA_PRESETS,
   SponsoredLinksConfig,
+  UserActivityDaily,
   UserLinkState,
 } from '../types';
 import { formatMessageTime, formatRelativeTime } from '../utils/formatters';
@@ -104,6 +124,8 @@ import { SwipeableMessageRow } from './SwipeableMessageRow';
 interface AdminDashboardViewProps {
   user: User;
   settings: PublicPageSettings;
+  girlProfiles?: GirlProfile[];
+  billingSettings?: BillingFeeSettings;
   linksConfig: SponsoredLinksConfig;
   adminPresence: AdminPresence | null;
   adminOnline: boolean;
@@ -118,19 +140,37 @@ interface AdminDashboardViewProps {
   onEnterClientPreview: () => void;
 }
 
-type AdminSection = 'inbox' | 'broadcast' | 'links' | 'settings';
+type AdminSection =
+  | 'user_analytics'
+  | 'ads'
+  | 'fee_set'
+  | 'profiles'
+  | 'ai_training'
+  | 'inbox'
+  | 'broadcast'
+  | 'settings';
 type InboxFilter = 'all' | 'unread' | 'resolved';
 
-const CATEGORY_OPTIONS: { value: BroadcastCategory; bn: string; en: string }[] = [
-  { value: 'announcement', bn: 'সাধারণ ঘোষণা', en: 'Announcement' },
-  { value: 'update', bn: 'গুরুত্বপূর্ণ আপডেট', en: 'Update' },
-  { value: 'offer', bn: 'বিশেষ অফার', en: 'Special Offer' },
-  { value: 'urgent', bn: 'জরুরি নোটিশ', en: 'Urgent Notice' },
+const CATEGORY_OPTIONS: { value: BroadcastCategory; bn: string; banglish: string }[] = [
+  { value: 'announcement', bn: 'সাধারণ ঘোষণা', banglish: 'Sadharon Ghoshona' },
+  { value: 'update', bn: 'গুরুত্বপূর্ণ আপডেট', banglish: 'Guruttopurno Update' },
+  { value: 'offer', bn: 'বিশেষ অফার', banglish: 'Bishesh Offer' },
+  { value: 'urgent', bn: 'জরুরি নোটিশ', banglish: 'Joruri Notice' },
+];
+
+const AI_QUICK_TRAINING_RULES = [
+  'আগেই রোমান্টিক হবে না — ক্লায়েন্ট শুরু করলে তবেই রোমান্টিক হবে',
+  'একই কথা বা একই লাইন কখনো বারবার বলবে না',
+  'সাধারণ মানুষের মতো ১-২ লাইনে স্বাভাবিক ও ক্লাসিক ভঙ্গিতে কথা বলবে',
+  'ক্লায়েন্ট রোমান্টিক বা অন্তরঙ্গ ফ্লার্ট করলে ধমক না দিয়ে লাজুক ও মিষ্টি ডেটিং ভঙ্গিতে উত্তর দেবে',
+  'শুধু বাংলা অথবা Banglish-এ উত্তর দেবে (ইংরেজি ব্যবহার করবে না)',
 ];
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   user,
   settings,
+  girlProfiles = DEFAULT_GIRL_PROFILES,
+  billingSettings = DEFAULT_BILLING_SETTINGS,
   linksConfig,
   adminPresence,
   adminOnline,
@@ -144,7 +184,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onSignOut,
   onEnterClientPreview,
 }) => {
-  const [section, setSection] = useState<AdminSection>('inbox');
+  const [section, setSection] = useState<AdminSection>('user_analytics');
   const [manualPresetIdx, setManualPresetIdx] = useState(0);
   const [presenceMode, setPresenceMode] = useState<PresenceMode>(
     adminPresence?.mode || 'auto',
@@ -157,8 +197,53 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
+  const [profileFilterId, setProfileFilterId] = useState<string>('all');
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [chatViewMode, setChatViewMode] = useState<'chat' | 'media'>('chat');
+
+  // Analytics & Fee Set & Girl Profiles state
+  const [activityRecords, setActivityRecords] = useState<UserActivityDaily[]>([]);
+  const [feeDraft, setFeeDraft] = useState<number>(billingSettings.premiumFeeBdt ?? 200);
+  const [callLockedDraft, setCallLockedDraft] = useState<boolean>(
+    billingSettings.callLocked ?? true,
+  );
+  const [comingSoonDraft, setComingSoonDraft] = useState<string>(
+    billingSettings.comingSoonMessage || DEFAULT_BILLING_SETTINGS.comingSoonMessage,
+  );
+  const [savingBilling, setSavingBilling] = useState(false);
+  const [billingFeedback, setBillingFeedback] = useState<string | null>(null);
+
+  const [showAddGirlForm, setShowAddGirlForm] = useState(false);
+  const [newGirlName, setNewGirlName] = useState('');
+  const [newGirlTagline, setNewGirlTagline] = useState('');
+  const [newGirlDescription, setNewGirlDescription] = useState('');
+  const [newGirlAvatar, setNewGirlAvatar] = useState(DEFAULT_GIRL_PROFILES[0].avatarURL);
+  const [newGirlGreeting, setNewGirlGreeting] = useState(
+    'হাই! কেমন আছো? আমার সাথে একটু গল্প করবে?',
+  );
+  const [newGirlOfflineReply, setNewGirlOfflineReply] = useState(
+    'এখন একটু অফলাইনে আছি, ফিরে এসেই উত্তর দেবো।',
+  );
+  const [newGirlOnline, setNewGirlOnline] = useState(true);
+  const [newGirlAiEnabled, setNewGirlAiEnabled] = useState(true);
+  const [newGirlAiPrompt, setNewGirlAiPrompt] = useState('');
+  const [creatingGirl, setCreatingGirl] = useState(false);
+  const [girlFormFeedback, setGirlFormFeedback] = useState<string | null>(null);
+  const [editingGirlId, setEditingGirlId] = useState<string | null>(null);
+  const [editGirlDraft, setEditGirlDraft] = useState<Partial<GirlProfile>>({});
+  const [savingGirlId, setSavingGirlId] = useState<string | null>(null);
+  const [confirmDeleteGirlId, setConfirmDeleteGirlId] = useState<string | null>(null);
+
+  // Dedicated AI Training workspace state
+  const [trainProfileId, setTrainProfileId] = useState<string>('tumpa');
+  const [trainTagline, setTrainTagline] = useState('');
+  const [trainDescription, setTrainDescription] = useState('');
+  const [trainCustomPrompt, setTrainCustomPrompt] = useState('');
+  const [trainGreeting, setTrainGreeting] = useState('');
+  const [trainOfflineReply, setTrainOfflineReply] = useState('');
+  const [savingTrainProfile, setSavingTrainProfile] = useState(false);
+  const [trainFeedback, setTrainFeedback] = useState<string | null>(null);
+  const [testPromptInput, setTestPromptInput] = useState('হাই, কেমন আছো? তোমার নাম কি?');
 
   // Active thread messages state
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -246,7 +331,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }, [settings]);
 
   useEffect(() => {
-    if (section !== 'settings') return;
+    if (section !== 'settings' && section !== 'ai_training') return;
     let active = true;
     setAiServerStatus('checking');
     const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
@@ -290,20 +375,38 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     };
   }, [section]);
 
-  const handleTestLiveAiReply = async () => {
+  const handleTestLiveAiReply = async (useTrainedProfile = false) => {
     if (testingAiLive) return;
     setTestingAiLive(true);
     setAiLiveTestResult(null);
     const startedAt = Date.now();
+    const sourceList = girlProfiles.length > 0 ? girlProfiles : DEFAULT_GIRL_PROFILES;
+    const targetGirl = useTrainedProfile
+      ? sourceList.find((g) => g.id === trainProfileId) ?? sourceList[0]
+      : undefined;
     try {
       const res = await requestAiPersonaReply({
         user,
         threadId: user.uid,
         clientName: user.displayName || 'Test',
+        profileName: targetGirl?.name,
+        profileTagline: useTrainedProfile ? trainTagline : targetGirl?.tagline,
+        profileDescription: useTrainedProfile ? trainDescription : targetGirl?.description,
+        profileCustomPrompt: useTrainedProfile
+          ? trainCustomPrompt
+          : targetGirl?.aiCustomPrompt,
         customPersonaNotes: settingsForm.aiPersonaNotes,
         replyStage: 'active',
         diagnostic: true,
-        messages: [{ role: 'client', text: 'হ্যালো, কেমন আছো?', messageType: 'text' }],
+        messages: [
+          {
+            role: 'client',
+            text:
+              (useTrainedProfile ? testPromptInput.trim() : '') ||
+              'হাই, কেমন আছো? তোমার নাম কি?',
+            messageType: 'text',
+          },
+        ],
       });
       const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
       if (res.replyText) {
@@ -312,8 +415,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           ok: true,
           message:
             lang === 'bn'
-              ? `সফল (${elapsedSec}s): "${res.replyText}"`
-              : `Working (${elapsedSec}s): "${res.replyText}"`,
+              ? `সফল (${targetGirl?.name || 'টুম্পা'} · ${elapsedSec}s): "${res.replyText}"`
+              : `Sofol (${targetGirl?.name || 'Tumpa'} · ${elapsedSec}s): "${res.replyText}"`,
         });
       } else {
         setAiLiveTestResult({
@@ -322,7 +425,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             res.error ||
             (lang === 'bn'
               ? 'AI উত্তর পাওয়া যায়নি। GEMINI_API_KEY ও সার্ভার কনফিগারেশন দেখুন।'
-              : 'No AI reply returned. Check GEMINI_API_KEY and server setup.'),
+              : 'AI uttor pawa jayni. GEMINI_API_KEY o server setup dekhun.'),
         });
       }
     } catch (err) {
@@ -333,7 +436,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             ? err.message
             : lang === 'bn'
               ? 'সার্ভারের সাথে সংযোগ করা যায়নি।'
-              : 'Could not reach AI server.',
+              : 'Server-er sathe songjog kora jayni.',
       });
     } finally {
       setTestingAiLive(false);
@@ -364,7 +467,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           body:
             lang === 'bn'
               ? 'অ্যাডমিন অ্যালার্ট চালু! নতুন ইউজার মেসেজ দিলেই সাথে সাথে নোটিফিকেশন পাবেন।'
-              : 'Admin alerts enabled! You will be notified immediately when users send messages.',
+              : 'Admin alert chalu! Notun user message dilei sathe sathe notification paben.',
           tag: 'admin-notif-enabled',
         });
       } else {
@@ -381,6 +484,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }, [settings]);
 
   useEffect(() => {
+    setFeeDraft(billingSettings.premiumFeeBdt ?? 200);
+    setCallLockedDraft(billingSettings.callLocked ?? true);
+    setComingSoonDraft(
+      billingSettings.comingSoonMessage || DEFAULT_BILLING_SETTINGS.comingSoonMessage,
+    );
+  }, [billingSettings]);
+
+  useEffect(() => {
     setLinksEnabledDraft(linksConfig.enabled);
     setLinksIntervalDraft(linksConfig.messagesBeforeLink);
     setLinksMinStayDraft(linksConfig.minStaySeconds ?? 20);
@@ -392,6 +503,30 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setPresenceMode(adminPresence.mode);
     }
   }, [adminPresence?.mode]);
+
+  // 0. Real-time daily user analytics & ad impressions listener
+  useEffect(() => {
+    const q = query(
+      collection(db, 'userActivityDaily'),
+      orderBy('dateKey', 'desc'),
+      limit(350),
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setActivityRecords(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<UserActivityDaily, 'id'>),
+          })),
+        );
+      },
+      () => {
+        // Ignore non-fatal analytics listener failure
+      },
+    );
+    return () => unsub();
+  }, []);
 
   // Live Admin Presence Heartbeat
   useEffect(() => {
@@ -486,7 +621,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     title: `${t.clientName} · ${settingsRef.current.pageName}`,
                     body:
                       t.lastMessageText ||
-                      (langRef.current === 'bn' ? 'নতুন মেসেজ পাঠিয়েছেন' : 'Sent a new message'),
+                      (langRef.current === 'bn'
+                        ? 'নতুন মেসেজ পাঠিয়েছেন'
+                        : 'Notun message pathiyechen'),
                     tag: `admin-thread-${t.id}`,
                   });
                 }
@@ -678,14 +815,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   // Monitor whether the selected client has registered mobile/browser Web Push
   useEffect(() => {
-    if (!selectedThreadId) {
+    if (!selectedThread) {
       setSelectedThreadPushReady(null);
       setPushDeliveryNotice(null);
       return;
     }
     setPushDeliveryNotice(null);
     const unsub = onSnapshot(
-      doc(db, 'pushSubscriptions', selectedThreadId),
+      doc(db, 'pushSubscriptions', selectedThread.clientId),
       (snap) => {
         setSelectedThreadPushReady(snap.exists());
       },
@@ -694,7 +831,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       },
     );
     return () => unsub();
-  }, [selectedThreadId]);
+  }, [selectedThread]);
 
   // Auto-scroll when selected thread messages update
   useEffect(() => {
@@ -777,9 +914,39 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     };
   }, [threads]);
 
+  const profilesList = useMemo<GirlProfile[]>(() => {
+    const base = girlProfiles.length > 0 ? girlProfiles : DEFAULT_GIRL_PROFILES;
+    return [...base].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  }, [girlProfiles]);
+
+  const profilesById = useMemo(() => {
+    const map: Record<string, GirlProfile> = {};
+    for (const p of profilesList) {
+      map[p.id] = p;
+    }
+    return map;
+  }, [profilesList]);
+
+  const selectedTrainProfile = useMemo(
+    () => profilesById[trainProfileId] ?? profilesList[0] ?? DEFAULT_GIRL_PROFILES[0],
+    [profilesById, profilesList, trainProfileId],
+  );
+
+  useEffect(() => {
+    if (!selectedTrainProfile) return;
+    setTrainTagline(selectedTrainProfile.tagline ?? '');
+    setTrainDescription(selectedTrainProfile.description ?? '');
+    setTrainCustomPrompt(selectedTrainProfile.aiCustomPrompt ?? '');
+    setTrainGreeting(selectedTrainProfile.greetingMessage ?? '');
+    setTrainOfflineReply(selectedTrainProfile.offlineAutoReply ?? '');
+    setTrainFeedback(null);
+  }, [selectedTrainProfile]);
+
   const filteredThreads = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
     return threads.filter((t) => {
+      const tProfileId = getProfileIdFromThread(t);
+      if (profileFilterId !== 'all' && tProfileId !== profileFilterId) return false;
       if (inboxFilter === 'unread' && t.unreadByAdmin <= 0) return false;
       if (inboxFilter === 'resolved' && t.status !== 'resolved') return false;
       if (!term) return true;
@@ -792,12 +959,114 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         t.lastMessageText.toLowerCase().includes(term)
       );
     });
-  }, [threads, inboxFilter, searchQuery]);
+  }, [threads, profileFilterId, inboxFilter, searchQuery]);
 
   const totalUnreadCount = useMemo(
     () => threads.reduce((sum, t) => sum + (t.unreadByAdmin > 0 ? 1 : 0), 0),
     [threads],
   );
+
+  // Analytics & KPIs derived across today + 7-day history + ad states
+  const todayKey = useMemo(() => getTodayDateKey(), []);
+  const analyticsSummary = useMemo(() => {
+    const todayRecords = activityRecords.filter((r) => r.dateKey === todayKey);
+    const todaySeconds = todayRecords.reduce((sum, r) => sum + (r.activeSeconds || 0), 0);
+    const totalBanners = activityRecords.reduce(
+      (sum, r) => sum + (r.bannerImpressions || 0),
+      0,
+    );
+    const totalPopups = activityRecords.reduce(
+      (sum, r) => sum + (r.popupImpressions || 0),
+      0,
+    );
+    const totalClicks = activityRecords.reduce((sum, r) => sum + (r.linkClicks || 0), 0);
+    const totalCycles = Object.values(linkStatesMap).reduce(
+      (sum, st) => sum + (st.cycleCount || 0),
+      0,
+    );
+
+    const byDate: Record<
+      string,
+      {
+        dateKey: string;
+        users: number;
+        seconds: number;
+        banners: number;
+        popups: number;
+        clicks: number;
+      }
+    > = {};
+    for (const r of activityRecords) {
+      if (!byDate[r.dateKey]) {
+        byDate[r.dateKey] = {
+          dateKey: r.dateKey,
+          users: 0,
+          seconds: 0,
+          banners: 0,
+          popups: 0,
+          clicks: 0,
+        };
+      }
+      byDate[r.dateKey].users += 1;
+      byDate[r.dateKey].seconds += r.activeSeconds || 0;
+      byDate[r.dateKey].banners += r.bannerImpressions || 0;
+      byDate[r.dateKey].popups += r.popupImpressions || 0;
+      byDate[r.dateKey].clicks += r.linkClicks || 0;
+    }
+
+    const dailyHistory = Object.values(byDate)
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+      .slice(0, 7);
+
+    const perUserTotals: Record<
+      string,
+      { banners: number; popups: number; clicks: number; seconds: number }
+    > = {};
+    for (const r of activityRecords) {
+      if (!perUserTotals[r.userId]) {
+        perUserTotals[r.userId] = { banners: 0, popups: 0, clicks: 0, seconds: 0 };
+      }
+      perUserTotals[r.userId].banners += r.bannerImpressions || 0;
+      perUserTotals[r.userId].popups += r.popupImpressions || 0;
+      perUserTotals[r.userId].clicks += r.linkClicks || 0;
+      perUserTotals[r.userId].seconds += r.activeSeconds || 0;
+    }
+
+    const threadCountsByProfile: Record<string, number> = {};
+    const seenClientPerProfile: Record<string, Set<string>> = {};
+    for (const t of threads) {
+      const pid = getProfileIdFromThread(t);
+      if (!seenClientPerProfile[pid]) seenClientPerProfile[pid] = new Set();
+      if (!seenClientPerProfile[pid].has(t.clientId)) {
+        seenClientPerProfile[pid].add(t.clientId);
+        threadCountsByProfile[pid] = (threadCountsByProfile[pid] || 0) + 1;
+      }
+    }
+
+    return {
+      todayRecords,
+      todayActiveUsers: todayRecords.length,
+      todaySeconds,
+      onlineProfilesCount: profilesList.filter((p) => p.isOnline).length,
+      totalBanners,
+      totalPopups,
+      totalClicks,
+      totalCycles,
+      dailyHistory,
+      perUserTotals,
+      threadCountsByProfile,
+    };
+  }, [activityRecords, todayKey, linkStatesMap, threads, profilesList]);
+
+  const clientsById = useMemo(() => {
+    const map: Record<string, ChatThread> = {};
+    for (const t of threads) {
+      if (!map[t.clientId] || getProfileIdFromThread(t) === 'tumpa') {
+        map[t.clientId] = t;
+      }
+    }
+    return map;
+  }, [threads]);
 
   useEffect(() => {
     return () => {
@@ -890,8 +1159,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     replyTo?: ReplyTarget | null;
   }) => {
     if (!selectedThread) return;
+    const threadProfileId = getProfileIdFromThread(selectedThread);
+    const threadProfile = profilesById[threadProfileId];
+    const senderDisplayName = threadProfile?.name || settings.pageName;
+
     await sendMessageAtomic({
       threadId: selectedThread.id,
+      profileId: threadProfileId,
       sender: user,
       senderRole: 'admin',
       text: payload.text,
@@ -900,6 +1174,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       mediaMimeType: payload.mediaMimeType,
       replyTo: payload.replyTo ?? replyingTo,
       threadExists: true,
+      senderNameOverride: senderDisplayName,
     });
     setReplyingTo(null);
     setChatViewMode('chat');
@@ -908,21 +1183,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       payload.messageType === 'audio'
         ? lang === 'bn'
           ? 'নতুন ভয়েস মেসেজ পাঠিয়েছেন'
-          : 'Sent a voice message'
+          : 'Notun voice message pathiyechen'
         : payload.messageType === 'image'
           ? lang === 'bn'
             ? 'নতুন ছবি পাঠিয়েছেন'
-            : 'Sent a photo'
+            : 'Notun chobi pathiyechen'
           : payload.messageType === 'video'
             ? lang === 'bn'
               ? 'নতুন ভিডিও পাঠিয়েছেন'
-              : 'Sent a video'
-            : payload.text || (lang === 'bn' ? 'নতুন মেসেজ এসেছে' : 'New message');
+              : 'Notun video pathiyechen'
+            : payload.text || (lang === 'bn' ? 'নতুন মেসেজ এসেছে' : 'Notun message esheche');
 
     const pushRes = await dispatchAdminPushNotification({
       adminUser: user,
-      targetUserId: selectedThread.id,
-      title: settings.pageName,
+      targetUserId: selectedThread.clientId,
+      title: senderDisplayName,
       body: pushPreview,
       tag: `thread-${selectedThread.id}`,
     });
@@ -932,7 +1207,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setPushDeliveryNotice(
         lang === 'bn'
           ? 'মেসেজ পাঠানো হয়েছে, তবে এই ইউজার এখনো তাঁর ফোনে "নোটিফিকেশন চালু করুন" বাটনে Allow করেননি—তাই ফোনে পুশ নোটিফিকেশন যায়নি (অ্যাপ খোলা থাকলে সরাসরি দেখবেন)।'
-          : 'Message sent, but this user has not tapped Allow Notifications on their phone yet (in-app chat updates live when open).',
+          : 'Message pathano hoyeche, tobe ei user ekhono phone-e Notification Allow korenni (app khola thakle sorasori dekhben).',
       );
     }
   };
@@ -961,7 +1236,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         setBroadcastFeedback(
           lang === 'bn'
             ? 'ব্রডকাস্ট বার্তাটি সফলভাবে আপডেট করা হয়েছে।'
-            : 'Broadcast updated successfully.',
+            : 'Broadcast barta sofolbhabe update hoyeche.',
         );
       } else {
         await createBroadcast({
@@ -980,7 +1255,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         setBroadcastFeedback(
           lang === 'bn'
             ? 'সকল ইউজারের কাছে বার্তাটি রিয়েল-টাইমে পাঠানো হয়েছে।'
-            : 'Broadcast sent in real time to all users.',
+            : 'Sob user-er kache barta real-time-e pathano hoyeche.',
         );
       }
       setBTitle('');
@@ -1013,7 +1288,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       await savePublicSettings(user, protectedSettings);
       setSettingsForm(protectedSettings);
       setSettingsSavedMsg(
-        lang === 'bn' ? 'সেটিংস সংরক্ষিত হয়েছে।' : 'Page settings saved.',
+        lang === 'bn' ? 'সেটিংস ও AI ট্রেনিং সংরক্ষিত হয়েছে।' : 'Settings o AI training save hoyeche.',
       );
     } finally {
       setSavingSettings(false);
@@ -1052,7 +1327,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setLinksError(
         lang === 'bn'
           ? 'অন্তত একটি সঠিক https:// লিংক দিন।'
-          : 'Please enter at least one valid https:// link.',
+          : 'Ontoto ekti sothik https:// link din.',
       );
       return;
     }
@@ -1068,7 +1343,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setLinksFeedback(
         lang === 'bn'
           ? `${validLinks.length}টি লিংক ও ${linksIntervalDraft}-মেসেজ নিয়ম সংরক্ষণ করা হয়েছে।`
-          : `Saved ${validLinks.length} rotating links (${linksIntervalDraft}-message cycle).`,
+          : `${validLinks.length}ti link o ${linksIntervalDraft}-message niyom save hoyeche.`,
       );
     } catch (err) {
       setLinksError(
@@ -1076,7 +1351,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           ? err.message
           : lang === 'bn'
             ? 'লিংক সেটিংস সেভ করা যায়নি।'
-            : 'Failed to save link settings.',
+            : 'Link settings save kora jayni.',
       );
     } finally {
       setSavingLinksConfig(false);
@@ -1101,10 +1376,106 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const handleSaveBilling = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingBilling) return;
+    setSavingBilling(true);
+    setBillingFeedback(null);
+    try {
+      await saveBillingSettings(user, {
+        premiumFeeBdt: feeDraft,
+        callLocked: callLockedDraft,
+        comingSoonMessage: comingSoonDraft,
+      });
+      setBillingFeedback(
+        lang === 'bn'
+          ? 'কল লক ও প্রিমিয়াম ফি সেটিংস সংরক্ষিত হয়েছে।'
+          : 'Call lock o premium fee settings save hoyeche.',
+      );
+    } finally {
+      setSavingBilling(false);
+    }
+  };
+
+  const handleCreateCustomGirl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGirlName.trim() || creatingGirl) return;
+    setCreatingGirl(true);
+    setGirlFormFeedback(null);
+    try {
+      await createCustomGirlProfile(user, {
+        name: newGirlName,
+        tagline: newGirlTagline,
+        description: newGirlDescription,
+        aiCustomPrompt: newGirlAiPrompt,
+        avatarURL: newGirlAvatar,
+        isOnline: newGirlOnline,
+        aiAutoReplyEnabled: newGirlAiEnabled,
+        greetingMessage: newGirlGreeting,
+        offlineAutoReply: newGirlOfflineReply,
+        sortOrder: profilesList.length,
+      });
+      setNewGirlName('');
+      setNewGirlTagline('');
+      setNewGirlDescription('');
+      setNewGirlAiPrompt('');
+      setShowAddGirlForm(false);
+      setGirlFormFeedback(
+        lang === 'bn'
+          ? 'নতুন প্রোফাইল সফলভাবে যুক্ত হয়েছে এবং ইউজারদের চ্যাট লিস্টে দেখা যাচ্ছে।'
+          : 'Notun profile sofolbhabe jukto hoyeche ebong user-der chat list-e dekha jachhe.',
+      );
+    } finally {
+      setCreatingGirl(false);
+    }
+  };
+
+  const handleSaveEditedGirl = async (profileId: string) => {
+    if (savingGirlId) return;
+    setSavingGirlId(profileId);
+    try {
+      await updateGirlProfile(user, profileId, editGirlDraft);
+      setEditingGirlId(null);
+      setEditGirlDraft({});
+    } finally {
+      setSavingGirlId(null);
+    }
+  };
+
+  const handleSaveTrainedGirl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTrainProfile || savingTrainProfile) return;
+    setSavingTrainProfile(true);
+    setTrainFeedback(null);
+    try {
+      await updateGirlProfile(user, selectedTrainProfile.id, {
+        tagline: trainTagline,
+        description: trainDescription,
+        aiCustomPrompt: trainCustomPrompt,
+        greetingMessage: trainGreeting,
+        offlineAutoReply: trainOfflineReply,
+      });
+      setTrainFeedback(
+        lang === 'bn'
+          ? `${selectedTrainProfile.name}-এর পরিচয় ও AI ট্রেনিং সফলভাবে সংরক্ষিত হয়েছে!`
+          : `${selectedTrainProfile.name}-er porichoy o AI training save hoyeche!`,
+      );
+    } finally {
+      setSavingTrainProfile(false);
+    }
+  };
+
   const filteredReviewThreads = useMemo(() => {
     const term = linkReviewSearch.trim().toLowerCase();
-    if (!term) return threads;
-    return threads.filter(
+    const seenUsers = new Set<string>();
+    const uniqueClientThreads: ChatThread[] = [];
+    for (const t of threads) {
+      if (seenUsers.has(t.clientId)) continue;
+      seenUsers.add(t.clientId);
+      uniqueClientThreads.push(t);
+    }
+    if (!term) return uniqueClientThreads;
+    return uniqueClientThreads.filter(
       (t) =>
         t.clientName.toLowerCase().includes(term) ||
         (!isSyntheticPhoneEmail(t.clientEmail) &&
@@ -1114,6 +1485,79 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         t.clientId.toLowerCase().includes(term),
     );
   }, [threads, linkReviewSearch]);
+
+  const formatDurationLabel = (totalSec: number): string => {
+    const mins = Math.floor(totalSec / 60);
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    if (lang === 'bn') {
+      return hrs > 0 ? `${hrs} ঘণ্টা ${remMins} মি.` : `${mins} মিনিট`;
+    }
+    return hrs > 0 ? `${hrs} ghonta ${remMins} min` : `${mins} min`;
+  };
+
+  const formatDateKey = (dateKey: string): string => {
+    if (dateKey.length !== 8) return dateKey;
+    return `${dateKey.slice(0, 4)}-${dateKey.slice(4, 6)}-${dateKey.slice(6, 8)}`;
+  };
+
+  const navItems: Array<{
+    id: AdminSection;
+    bn: string;
+    banglish: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }> = [
+    {
+      id: 'user_analytics',
+      bn: 'ইউজার অ্যানালিটিক্স',
+      banglish: 'User Analytics',
+      icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'ads',
+      bn: 'বিজ্ঞাপন ও লিংক',
+      banglish: 'Ads o Links',
+      icon: <TrendingUp className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'fee_set',
+      bn: 'ফি সেটআপ (৳)',
+      banglish: 'Fee Setup (৳)',
+      icon: <CreditCard className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'profiles',
+      bn: 'প্রোফাইল ও AI',
+      banglish: 'Profiles o AI',
+      icon: <Users className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'ai_training',
+      bn: 'AI ট্রেনিং',
+      banglish: 'AI Training',
+      icon: <BrainCircuit className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'inbox',
+      bn: 'ক্লায়েন্ট ইনবক্স',
+      banglish: 'Client Inbox',
+      icon: <Inbox className="w-4 h-4 shrink-0" />,
+      badge: totalUnreadCount,
+    },
+    {
+      id: 'broadcast',
+      bn: 'সবার জন্য মেসেজ',
+      banglish: 'Sobar Jonno Message',
+      icon: <Megaphone className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'settings',
+      bn: 'সেটিংস',
+      banglish: 'Settings',
+      icon: <Settings className="w-4 h-4 shrink-0" />,
+    },
+  ];
 
   return (
     <div
@@ -1131,7 +1575,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => setPhotoModalOpen(true)}
-            title={lang === 'bn' ? 'অ্যাডমিন প্রোফাইল ছবি পরিবর্তন করুন' : 'Change Admin Avatar'}
+            title={lang === 'bn' ? 'অ্যাডমিন প্রোফাইল ছবি পরিবর্তন করুন' : 'Admin profile chobi bodlan'}
             className="relative group cursor-pointer shrink-0"
           >
             <Avatar src={settings.adminAvatarURL} name={settings.pageName} size="sm" online={adminOnline} />
@@ -1145,60 +1589,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </span>
         </div>
 
-        {/* Desktop Tab Navigation */}
-        <nav className="hidden md:flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
-          <button
-            type="button"
-            onClick={() => setSection('inbox')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              section === 'inbox'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Inbox className="w-3.5 h-3.5" />
-            <span>
-              {lang === 'bn' ? 'ক্লায়েন্ট ইনবক্স' : 'Client Inbox'}
-              {totalUnreadCount > 0 ? ` (${totalUnreadCount})` : ''}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('broadcast')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              section === 'broadcast'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Megaphone className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'সবার জন্য মেসেজ' : 'Broadcast All'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('links')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              section === 'links'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'লিংক ও রিভিউ' : 'Link Review'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('settings')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              section === 'settings'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'সেটিংস' : 'Settings'}</span>
-          </button>
-        </nav>
+        {/* Quick Section Summary Pill on Desktop */}
+        <div className="hidden lg:flex items-center gap-2 text-xs text-slate-600">
+          <span className="font-semibold text-slate-900">
+            {navItems.find((n) => n.id === section)?.[lang] ?? ''}
+          </span>
+          <span className="text-slate-300">·</span>
+          <span className="text-emerald-700 font-medium">
+            {lang === 'bn'
+              ? `অনলাইন প্রোফাইল: ${analyticsSummary.onlineProfilesCount}/${profilesList.length}`
+              : `Online Profile: ${analyticsSummary.onlineProfilesCount}/${profilesList.length}`}
+          </span>
+        </div>
 
         {/* Actions + Live Active Status Control */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1213,13 +1615,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             }`}
           >
             <option value="auto">
-              {lang === 'bn' ? 'অনলাইন (অটো)' : 'Active (Auto)'}
+              {lang === 'bn' ? 'অনলাইন (অটো)' : 'Online (Auto)'}
             </option>
             <option value="online">
-              {lang === 'bn' ? 'সবসময় অনলাইন' : 'Always Online'}
+              {lang === 'bn' ? 'সবসময় অনলাইন' : 'Sobsomoy Online'}
             </option>
             <option value="offline">
-              {lang === 'bn' ? 'অফলাইন দেখান' : 'Appear Offline'}
+              {lang === 'bn' ? 'অফলাইন দেখান' : 'Offline Dekhan'}
             </option>
           </select>
 
@@ -1236,7 +1638,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               }}
               disabled={enablingNotif}
               title={
-                lang === 'bn' ? 'নোটিফিকেশন চালু করুন' : 'Enable incoming alerts'
+                lang === 'bn' ? 'নোটিফিকেশন চালু করুন' : 'Notification chalu korun'
               }
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -1252,7 +1654,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     : 'Blocked'
                   : lang === 'bn'
                     ? 'অ্যালার্ট চালু'
-                    : 'Alerts On'}
+                    : 'Alert On'}
               </span>
             </button>
           )}
@@ -1260,7 +1662,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <button
             type="button"
             onClick={onEnterClientPreview}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 sm:bg-transparent hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Eye className="w-3.5 h-3.5" />
             <span>{lang === 'bn' ? 'ক্লায়েন্ট ভিউ' : 'Client View'}</span>
@@ -1271,7 +1673,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Globe className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'EN' : 'বাংলা'}</span>
+            <span>{lang === 'bn' ? 'Banglish' : 'বাংলা'}</span>
           </button>
           <button
             type="button"
@@ -1279,69 +1681,39 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{lang === 'bn' ? 'লগআউট' : 'Sign Out'}</span>
+            <span className="hidden sm:inline">{lang === 'bn' ? 'লগআউট' : 'Logout'}</span>
           </button>
         </div>
       </header>
 
-      {/* Mobile Tab Strip */}
+      {/* Mobile Scrollable Section Pills */}
       <div
-        className={`md:hidden bg-white border-b px-2.5 py-1.5 flex items-center gap-1 shrink-0 ${
+        className={`lg:hidden bg-white border-b px-2.5 py-2 flex items-center gap-1.5 overflow-x-auto shrink-0 ${
           romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'
         }`}
       >
-        <button
-          type="button"
-          onClick={() => setSection('inbox')}
-          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
-            section === 'inbox'
-              ? romanticMode
-                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
-                : 'bg-[#0084FF] text-white'
-              : 'text-[#65676B]'
-          }`}
-        >
-          {lang === 'bn' ? `ইনবক্স (${totalUnreadCount})` : `Inbox (${totalUnreadCount})`}
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('broadcast')}
-          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
-            section === 'broadcast'
-              ? romanticMode
-                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
-                : 'bg-[#0084FF] text-white'
-              : 'text-[#65676B]'
-          }`}
-        >
-          {lang === 'bn' ? 'ব্রডকাস্ট' : 'Broadcast'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('links')}
-          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
-            section === 'links'
-              ? romanticMode
-                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
-                : 'bg-[#0084FF] text-white'
-              : 'text-[#65676B]'
-          }`}
-        >
-          {lang === 'bn' ? 'লিংক' : 'Links'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('settings')}
-          className={`flex-1 min-h-[38px] py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
-            section === 'settings'
-              ? romanticMode
-                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
-                : 'bg-[#0084FF] text-white'
-              : 'text-[#65676B]'
-          }`}
-        >
-          {lang === 'bn' ? 'সেটিংস' : 'Settings'}
-        </button>
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setSection(item.id)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              section === item.id
+                ? romanticMode
+                  ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white'
+                  : 'bg-[#0084FF] text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            {item.icon}
+            <span>{lang === 'bn' ? item.bn : item.banglish}</span>
+            {typeof item.badge === 'number' && item.badge > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-white/25 text-current tabular-nums">
+                {item.badge}
+              </span>
+            )}
+          </button>
+        ))}
       </div>
 
       {/* Incoming User Message Alert Banner (Admin) */}
@@ -1360,7 +1732,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <span className="truncate">
               {incomingThreadAlert.clientName}:{' '}
               {incomingThreadAlert.lastMessageText ||
-                (lang === 'bn' ? 'নতুন মেসেজ পাঠিয়েছেন' : 'New message')}
+                (lang === 'bn' ? 'নতুন মেসেজ পাঠিয়েছেন' : 'Notun message pathiyechen')}
             </span>
           </button>
           <button
@@ -1387,10 +1759,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 {notifPermission === 'denied'
                   ? lang === 'bn'
                     ? 'নোটিফিকেশন বন্ধ — ইউজারের মেসেজ অ্যালার্ট পেতে ব্রাউজার সেটিংস থেকে অনুমতি দিন।'
-                    : 'Notifications blocked — enable them in browser settings for instant user alerts.'
+                    : 'Notification bondho — user message alert pete browser settings theke allow din.'
                   : lang === 'bn'
                     ? 'ইউজার মেসেজ দিলেই সাথে সাথে অ্যালার্ট পেতে নোটিফিকেশন চালু করুন'
-                    : 'Turn on notifications for instant alerts when users message you'}
+                    : 'User message dilei sathe sathe alert pete notification chalu korun'}
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1401,7 +1773,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   disabled={enablingNotif}
                   className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg cursor-pointer"
                 >
-                  {lang === 'bn' ? 'চালু করুন' : 'Turn On'}
+                  {lang === 'bn' ? 'চালু করুন' : 'Chalu Korun'}
                 </button>
               ) : (
                 <button
@@ -1409,7 +1781,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   onClick={() => setNotifModalOpen(true)}
                   className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-white font-semibold rounded-lg cursor-pointer"
                 >
-                  {lang === 'bn' ? 'চালু করার নিয়ম' : 'Fix Alerts'}
+                  {lang === 'bn' ? 'চালু করার নিয়ম' : 'Chalu Korar Niyom'}
                 </button>
               )}
               <button
@@ -1423,83 +1795,1462 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </div>
         )}
 
-      {/* SECTION 1: MESSENGER ADMIN INBOX */}
-      {section === 'inbox' && (
-        <div className="flex-1 flex min-h-0 max-w-7xl w-full mx-auto bg-white lg:my-4 lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-sm overflow-hidden">
-          {/* Left Thread Directory */}
-          <aside
-            className={`${
-              selectedThreadId ? 'hidden md:flex' : 'flex'
-            } flex-col min-h-0 w-full md:w-84 lg:w-96 border-r border-slate-200 bg-white shrink-0`}
-          >
-            <div className="p-4 border-b border-slate-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <h1 className="text-base font-bold text-slate-900">
-                  {lang === 'bn' ? 'সকল ইউজার চ্যাট' : 'All Client Threads'}
-                </h1>
-                <span className="text-xs text-slate-500 tabular-nums">
-                  {threads.length} {lang === 'bn' ? 'জন' : 'loaded'}
-                </span>
-              </div>
+      {/* Main SaaS Workspace: Desktop Left Sidebar + Content Body */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <aside
+          className={`hidden lg:flex flex-col w-64 shrink-0 bg-white border-r p-3 justify-between ${
+            romanticMode ? 'border-rose-100' : 'border-slate-200'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="px-3 py-2 mb-1.5 rounded-xl bg-slate-900 text-white space-y-0.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                {lang === 'bn' ? 'শুধুমাত্র অ্যাডমিন প্যানেল' : 'Admin-Only Dashboard'}
+              </p>
+              <p className="text-[11px] text-slate-300 truncate" title={user.email ?? ''}>
+                {user.email || 'Admin'}
+              </p>
+            </div>
+            <p className="px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              {lang === 'bn' ? 'ড্যাশবোর্ড সেকশনসমূহ' : 'Dashboard Sections'}
+            </p>
+            {navItems.map((item) => {
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? romanticMode
+                        ? 'bg-[#FDF2F5] text-[#BE123C]'
+                        : 'bg-blue-50 text-blue-700'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    {item.icon}
+                    <span className="truncate">{lang === 'bn' ? item.bn : item.banglish}</span>
+                  </span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span
+                      className={`px-2 py-0.5 text-[10px] font-bold text-white rounded-full tabular-nums ${
+                        romanticMode ? 'bg-[#E11D48]' : 'bg-blue-600'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={
-                    lang === 'bn'
-                      ? 'নাম, মোবাইল, ঠিকানা বা মেসেজ খুঁজুন...'
-                      : 'Search name, phone, address, or email...'
-                  }
-                  className="w-full min-h-[42px] pl-9 pr-3 py-2 text-base sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
-                />
-              </div>
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-[11px]">
+            <div className="flex items-center justify-between text-slate-600">
+              <span>{lang === 'bn' ? 'আজকের ইউজার' : 'Ajker User'}</span>
+              <span className="font-bold text-slate-900 tabular-nums">
+                {analyticsSummary.todayActiveUsers}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-slate-600">
+              <span>{lang === 'bn' ? 'প্রিমিয়াম ফি' : 'Premium Fee'}</span>
+              <span className="font-bold text-slate-900 tabular-nums">
+                ৳{billingSettings.premiumFeeBdt}
+              </span>
+            </div>
+          </div>
+        </aside>
 
-              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
-                {(['all', 'unread', 'resolved'] as const).map((tab) => (
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {/* SECTION 0: USER ANALYTICS */}
+          {section === 'user_analytics' && (
+            <div className="flex-1 overflow-y-auto p-4 lg:p-6">
+              <div className="max-w-7xl mx-auto space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-bold text-slate-900">
+                      {lang === 'bn' ? 'ইউজার অ্যানালিটিক্স ও ডেইলি রিপোর্ট' : 'User Analytics o Daily Report'}
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {lang === 'bn'
+                        ? 'প্রতিদিন কতজন ইউজার অ্যাক্টিভ থাকেন, কতগুলো নারী আইডি লাইনে আছে এবং সারাদিনে কত সময় চ্যাটে থাকেন তা দেখুন।'
+                        : 'Protidin kotojon user active thaken, kotogulo profile online ache o koto somoy chat hoy ta dekhun.'}
+                    </p>
+                  </div>
                   <button
-                    key={tab}
                     type="button"
-                    onClick={() => setInboxFilter(tab)}
-                    className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                      inboxFilter === tab
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    onClick={() => setSection('profiles')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl cursor-pointer"
                   >
-                    {tab === 'all'
-                      ? lang === 'bn'
-                        ? 'সব'
-                        : 'All'
-                      : tab === 'unread'
-                        ? lang === 'bn'
-                          ? `অপঠিত (${totalUnreadCount})`
-                          : `Unread (${totalUnreadCount})`
-                        : lang === 'bn'
-                          ? 'সমাধান'
-                          : 'Resolved'}
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{lang === 'bn' ? 'নারী প্রোফাইল ম্যানেজ করুন' : 'Profile Manage Korun'}</span>
                   </button>
-                ))}
+                </div>
+
+                {/* Top 4 KPI Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>{lang === 'bn' ? 'আজকের অ্যাক্টিভ ইউজার' : 'Ajker Active User'}</span>
+                      <UserCheck className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <p className="text-2xl font-bold text-slate-900 tabular-nums">
+                      {analyticsSummary.todayActiveUsers}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {lang === 'bn'
+                        ? `মোট কানেক্টেড ইউজার: ${Object.keys(clientsById).length}`
+                        : `Mot User: ${Object.keys(clientsById).length}`}
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>{lang === 'bn' ? 'অনলাইন নারী আইডি' : 'Online Profile ID'}</span>
+                      <Users className="w-4 h-4 text-rose-600" />
+                    </div>
+                    <p className="text-2xl font-bold text-slate-900 tabular-nums">
+                      {analyticsSummary.onlineProfilesCount} / {profilesList.length}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {lang === 'bn'
+                        ? 'সব প্রোফাইলেই নিজস্ব পরিচয়ে অটো রিপ্লাই যায়'
+                        : 'Sob profile-ei nijossho porichoye auto reply jay'}
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>{lang === 'bn' ? 'আজকের মোট অ্যাক্টিভ সময়' : 'Ajker Mot Active Somoy'}</span>
+                      <Clock className="w-4 h-4 text-blue-600" />
+                    </div>
+                    <p className="text-2xl font-bold text-slate-900 tabular-nums">
+                      {formatDurationLabel(analyticsSummary.todaySeconds)}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {lang === 'bn' ? 'লাইভ সেশন হার্টবিট থেকে হিসাবকৃত' : 'Live session theke hisabkrito'}
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>{lang === 'bn' ? 'কল আনলক ফি (৳)' : 'Call Unlock Fee (৳)'}</span>
+                      <CreditCard className="w-4 h-4 text-violet-600" />
+                    </div>
+                    <p className="text-2xl font-bold text-slate-900 tabular-nums">
+                      ৳{billingSettings.premiumFeeBdt}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {billingSettings.callLocked
+                        ? lang === 'bn'
+                          ? 'কল অপশন লক আছে'
+                          : 'Call lock chalu'
+                        : lang === 'bn'
+                          ? 'কল লক বন্ধ'
+                          : 'Call lock bondho'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* 7-Day Daily Summary Table */}
+                  <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {lang === 'bn' ? 'গত ৭ দিনের দৈনিক পরিসংখ্যান' : 'Goto 7 Diner Report'}
+                    </h2>
+                    {analyticsSummary.dailyHistory.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                        {lang === 'bn'
+                          ? 'এখনো কোনো দৈনিক অ্যাক্টিভিটি রেকর্ড জমা হয়নি।'
+                          : 'Ekhono kono daily activity record joma hoyni.'}
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-slate-500">
+                              <th className="py-2 pr-3 font-semibold">{lang === 'bn' ? 'তারিখ' : 'Tarikh'}</th>
+                              <th className="py-2 px-2 font-semibold">{lang === 'bn' ? 'ইউজার' : 'User'}</th>
+                              <th className="py-2 px-2 font-semibold">{lang === 'bn' ? 'সময়' : 'Somoy'}</th>
+                              <th className="py-2 px-2 font-semibold">{lang === 'bn' ? 'ব্যানার' : 'Banner'}</th>
+                              <th className="py-2 px-2 font-semibold">{lang === 'bn' ? 'পপআপ' : 'Popup'}</th>
+                              <th className="py-2 pl-2 font-semibold">{lang === 'bn' ? 'ক্লিক' : 'Click'}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 tabular-nums">
+                            {analyticsSummary.dailyHistory.map((row) => (
+                              <tr key={row.dateKey}>
+                                <td className="py-2.5 pr-3 font-medium text-slate-900">
+                                  {formatDateKey(row.dateKey)}
+                                  {row.dateKey === todayKey && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 text-[10px] rounded bg-emerald-50 text-emerald-700 font-semibold">
+                                      {lang === 'bn' ? 'আজ' : 'Aj'}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-2 text-slate-700">{row.users}</td>
+                                <td className="py-2.5 px-2 text-slate-700">{formatDurationLabel(row.seconds)}</td>
+                                <td className="py-2.5 px-2 text-slate-700">{row.banners}</td>
+                                <td className="py-2.5 px-2 text-slate-700">{row.popups}</td>
+                                <td className="py-2.5 pl-2 font-semibold text-blue-700">{row.clicks}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Today's Active Users List */}
+                  <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {lang === 'bn' ? 'আজকের অ্যাক্টিভ ইউজার তালিকা' : 'Ajker Active User Talika'}
+                    </h2>
+                    {analyticsSummary.todayRecords.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                        {lang === 'bn'
+                          ? 'আজ এখন পর্যন্ত কোনো ইউজার সেশন রেকর্ড হয়নি।'
+                          : 'Aj ekhono kono user session record hoyni.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[400px] overflow-y-auto pr-1">
+                        {analyticsSummary.todayRecords.map((rec) => {
+                          const t = clientsById[rec.userId];
+                          return (
+                            <div
+                              key={rec.id || rec.userId}
+                              className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Avatar
+                                  src={t?.clientPhotoURL || ''}
+                                  name={t?.clientName || rec.userId}
+                                  size="sm"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900 truncate">
+                                    {t?.clientName || `User ${rec.userId.slice(0, 6)}`}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 truncate">
+                                    {rec.activeProfileIds?.length
+                                      ? rec.activeProfileIds
+                                          .map((pid) => profilesById[pid]?.name || pid)
+                                          .join(', ')
+                                      : lang === 'bn'
+                                        ? 'চ্যাট সেশন'
+                                        : 'Chat session'}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0 text-[11px] tabular-nums">
+                                <p className="font-bold text-slate-900">
+                                  {formatDurationLabel(rec.activeSeconds || 0)}
+                                </p>
+                                <p className="text-slate-500">
+                                  {lang === 'bn'
+                                    ? `ক্লিক: ${rec.linkClicks || 0}`
+                                    : `Click: ${rec.linkClicks || 0}`}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
+          )}
+
+          {/* SECTION 1: FEE SETUP (200 BDT CALL LOCK) */}
+          {section === 'fee_set' && (
+            <div className="flex-1 overflow-y-auto p-4 lg:p-6">
+              <div className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900">
+                    {lang === 'bn'
+                      ? 'প্রিমিয়াম কল লক ও ফি সেটআপ'
+                      : 'Premium Call Lock o Fee Setup'}
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    {lang === 'bn'
+                      ? 'মেসেঞ্জারে ইউজাররা লক করা কল/ভিডিও কল বাটনে ক্লিক করলে এখানে নির্ধারিত টাকা (যেমন ২০০ টাকা) দেখাবে এবং আনলক করতে চাইলে নিচের অপেক্ষার বার্তাটি দেখাবে।'
+                      : 'Call button lock thakle user-ke ekhane set kora taka (jemon 200 taka) dekhabe ebong nicher opekkhar barta dekhabe.'}
+                  </p>
+                </div>
+
+                <form onSubmit={handleSaveBilling} className="space-y-4">
+                  <div className="flex items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-800">
+                        {lang === 'bn'
+                          ? 'কল ও ভিডিও কল লক রাখুন'
+                          : 'Call o Video Call Lock Rakhun'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {lang === 'bn'
+                          ? 'চালু থাকলে ইউজাররা লক আইকন ও প্রিমিয়াম ফি দেখতে পাবে।'
+                          : 'Chalu thakle user lock icon o premium fee dekhte pabe.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCallLockedDraft((prev) => !prev)}
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer shrink-0 ${
+                        callLockedDraft
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-200 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {callLockedDraft
+                        ? lang === 'bn'
+                          ? 'লক চালু (ON)'
+                          : 'Lock Chalu (ON)'
+                        : lang === 'bn'
+                          ? 'খোলা (OFF)'
+                          : 'Khola (OFF)'}
+                    </button>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="premium-fee-bdt"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      {lang === 'bn' ? 'প্রিমিয়াম ফি (টাকা / BDT)' : 'Premium Fee (Taka / BDT)'}
+                    </label>
+                    <input
+                      id="premium-fee-bdt"
+                      type="number"
+                      min={0}
+                      max={100000}
+                      required
+                      value={feeDraft}
+                      onChange={(e) =>
+                        setFeeDraft(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm font-mono-tabular bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="coming-soon-msg"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      {lang === 'bn'
+                        ? 'প্রিমিয়াম চাইলে ইউজারকে যা বলা হবে'
+                        : 'Premium Chaile User-ke Ja Bola Hobe'}
+                    </label>
+                    <textarea
+                      id="coming-soon-msg"
+                      rows={3}
+                      required
+                      maxLength={FIELD_LIMITS.COMING_SOON_MAX}
+                      value={comingSoonDraft}
+                      onChange={(e) => setComingSoonDraft(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  {billingFeedback && (
+                    <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>{billingFeedback}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={savingBilling}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>
+                      {savingBilling
+                        ? lang === 'bn'
+                          ? 'সংরক্ষণ হচ্ছে...'
+                          : 'Save hochhe...'
+                        : lang === 'bn'
+                          ? 'ফি সেটিংস সংরক্ষণ করুন'
+                          : 'Fee Settings Save Korun'}
+                    </span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 2: GIRL PROFILES & AI CONTROL */}
+          {section === 'profiles' && (
+            <div className="flex-1 overflow-y-auto p-4 lg:p-6">
+              <div className="max-w-7xl mx-auto space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-bold text-slate-900">
+                      {lang === 'bn'
+                        ? 'মেয়েদের প্রোফাইল, অনলাইন স্ট্যাটাস ও AI কন্ট্রোল'
+                        : 'Meyeder Profile, Online Status o AI Control'}
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {lang === 'bn'
+                        ? 'নতুন মেয়ে অ্যাড করুন, কাকে অনলাইন রাখবেন ও কার আইডি থেকে অটো-রিপ্লাই যাবে তা নিয়ন্ত্রণ করুন।'
+                        : 'Notun meye add korun, onliner status o proti profile-er AI auto-reply niyontron korun.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSection('ai_training')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl cursor-pointer"
+                    >
+                      <BrainCircuit className="w-4 h-4" />
+                      <span>{lang === 'bn' ? 'AI ট্রেনিং সেকশন' : 'AI Training Section'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddGirlForm((p) => !p)}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-xl cursor-pointer shadow-xs ${
+                        romanticMode
+                          ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777]'
+                          : 'bg-blue-600 hover:bg-blue-700'
+                      }`}
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>
+                        {showAddGirlForm
+                          ? lang === 'bn'
+                            ? 'ফর্ম লুকান'
+                            : 'Form Lukan'
+                          : lang === 'bn'
+                            ? 'নতুন মেয়ে অ্যাড করুন'
+                            : 'Notun Meye Add Korun'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {girlFormFeedback && (
+                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>{girlFormFeedback}</span>
+                  </div>
+                )}
+
+                {/* Add Custom Girl Form (Admin Only) */}
+                {showAddGirlForm && (
+                  <form
+                    onSubmit={handleCreateCustomGirl}
+                    className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4"
+                  >
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {lang === 'bn' ? 'নতুন কাস্টম প্রোফাইল তৈরি করুন' : 'Notun Custom Profile Toiri Korun'}
+                    </h2>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {lang === 'bn' ? 'নাম (যেমন: রাইসা)' : 'Nam (Jemon: Raisa)'}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={FIELD_LIMITS.GIRL_NAME_MAX}
+                          value={newGirlName}
+                          onChange={(e) => setNewGirlName(e.target.value)}
+                          placeholder={lang === 'bn' ? 'মেয়ের নাম লিখুন...' : 'Meyer nam likhun...'}
+                          className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {lang === 'bn' ? 'পরিচয় / ট্যাগলাইন (নামের নিচে দেখাবে)' : 'Porichoy / Tagline'}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={FIELD_LIMITS.TAGLINE_MAX}
+                          value={newGirlTagline}
+                          onChange={(e) => setNewGirlTagline(e.target.value)}
+                          placeholder={
+                            lang === 'bn' ? 'যেমন: মিষ্টি আড্ডা ও গল্পের সঙ্গী' : 'Jemon: Mishti adda o golper songi'
+                          }
+                          className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {lang === 'bn' ? 'জীবনগল্প ও প্রোফাইল বিবরণ (AI ও ইউজারের জন্য)' : 'Jibongolpo o Profile Biboron'}
+                      </label>
+                      <textarea
+                        rows={2}
+                        maxLength={FIELD_LIMITS.GIRL_DESC_MAX}
+                        value={newGirlDescription}
+                        onChange={(e) => setNewGirlDescription(e.target.value)}
+                        placeholder={
+                          lang === 'bn'
+                            ? 'উদাহরণ: একদম সিঙ্গেল, ভার্সিটিতে পড়ে, বই ও চা পছন্দ করে...'
+                            : 'Udahoron: Ekdom single, boi o cha pochondo kore...'
+                        }
+                        className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {lang === 'bn'
+                          ? 'এই মেয়ের আলাদা AI ট্রেনিং নির্দেশনা (ব্যক্তিত্ব ও কথা বলার ধরন)'
+                          : 'Ei Meyer Alada AI Training Nirdeshona'}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={FIELD_LIMITS.GIRL_AI_PROMPT_MAX}
+                        value={newGirlAiPrompt}
+                        onChange={(e) => setNewGirlAiPrompt(e.target.value)}
+                        placeholder={
+                          lang === 'bn'
+                            ? 'যেমন: নিজের পরিচয়ে বলবে আমি রাইসা, একদম সিঙ্গেল। শুরুতে সাধারণ মানুষের মতো ভদ্রভাবে কথা বলবে, ক্লায়েন্ট রোমান্টিক না হলে রোমান্টিক হবে না।'
+                            : 'Jemon: Nijer porichoye bolbe ami Raisa. Shurute sadharon manuser moto kotha bolbe.'
+                        }
+                        className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none leading-relaxed"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        {lang === 'bn' ? 'প্রোফাইল ছবি বাছুন অথবা লিংক দিন' : 'Profile Chobi Bachun ba Link Din'}
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
+                        {DEFAULT_GIRL_PROFILES.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setNewGirlAvatar(preset.avatarURL)}
+                            className={`p-1 rounded-full border-2 cursor-pointer ${
+                              newGirlAvatar === preset.avatarURL
+                                ? 'border-rose-500'
+                                : 'border-transparent'
+                            }`}
+                          >
+                            <Avatar src={preset.avatarURL} name={preset.name} size="sm" />
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        value={newGirlAvatar}
+                        onChange={(e) => setNewGirlAvatar(e.target.value)}
+                        placeholder="/src/assets/images/... ba https://..."
+                        className="w-full px-3.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {lang === 'bn' ? 'প্রথম ওয়েলকাম মেসেজ' : 'Prothom Welcome Message'}
+                        </label>
+                        <textarea
+                          rows={2}
+                          maxLength={FIELD_LIMITS.GREETING_MAX}
+                          value={newGirlGreeting}
+                          onChange={(e) => setNewGirlGreeting(e.target.value)}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {lang === 'bn' ? 'অফলাইন বার্তা' : 'Offline Barta'}
+                        </label>
+                        <textarea
+                          rows={2}
+                          maxLength={FIELD_LIMITS.OFFLINE_REPLY_MAX}
+                          value={newGirlOfflineReply}
+                          onChange={(e) => setNewGirlOfflineReply(e.target.value)}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 pt-1">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newGirlOnline}
+                          onChange={(e) => setNewGirlOnline(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        <span>{lang === 'bn' ? 'প্রথমে অনলাইন রাখুন' : 'Prothome Online Rakhun'}</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newGirlAiEnabled}
+                          onChange={(e) => setNewGirlAiEnabled(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        <span>{lang === 'bn' ? 'AI অটো-রিপ্লাই চালু রাখুন' : 'AI Auto-Reply Chalu Rakhun'}</span>
+                      </label>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={creatingGirl}
+                        className="px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl cursor-pointer"
+                      >
+                        {creatingGirl
+                          ? lang === 'bn'
+                            ? 'তৈরি হচ্ছে...'
+                            : 'Toiri hochhe...'
+                          : lang === 'bn'
+                            ? 'প্রোফাইল সংরক্ষণ করুন'
+                            : 'Profile Save Korun'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Profiles Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {profilesList.map((profile) => {
+                    const isEditing = editingGirlId === profile.id;
+                    const connectedCount = analyticsSummary.threadCountsByProfile[profile.id] || 0;
+                    const isSaving = savingGirlId === profile.id;
+
+                    return (
+                      <div
+                        key={profile.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Avatar
+                              src={profile.avatarURL}
+                              name={profile.name}
+                              size="lg"
+                              online={profile.isOnline}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <h3 className="text-sm font-bold text-slate-900 truncate">
+                                  {profile.name}
+                                </h3>
+                                <span
+                                  className={`px-2 py-0.5 text-[10px] font-semibold rounded-full ${
+                                    profile.isDefault
+                                      ? 'bg-slate-100 text-slate-600'
+                                      : 'bg-violet-50 text-violet-700'
+                                  }`}
+                                >
+                                  {profile.isDefault
+                                    ? lang === 'bn'
+                                      ? 'ডিফল্ট'
+                                      : 'Default'
+                                    : lang === 'bn'
+                                      ? 'কাস্টম'
+                                      : 'Custom'}
+                                </span>
+                              </div>
+                              <p className="text-xs text-rose-700/85 truncate mt-0.5">
+                                {profile.tagline}
+                              </p>
+                              <p className="text-[11px] text-slate-500 mt-1 line-clamp-2">
+                                {profile.description}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 text-slate-700 rounded-lg tabular-nums shrink-0">
+                            {connectedCount} {lang === 'bn' ? 'জন চ্যাট' : 'jon chat'}
+                          </span>
+                        </div>
+
+                        {/* Quick Online + AI Controls */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateGirlProfile(user, profile.id, {
+                                isOnline: !profile.isOnline,
+                              })
+                            }
+                            className={`flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                              profile.isOnline
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                            }`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                profile.isOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            <span>
+                              {profile.isOnline
+                                ? lang === 'bn'
+                                  ? 'অনলাইন (চালু)'
+                                  : 'Online (Chalu)'
+                                : lang === 'bn'
+                                  ? 'অফলাইন'
+                                  : 'Offline'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateGirlProfile(user, profile.id, {
+                                aiAutoReplyEnabled: !profile.aiAutoReplyEnabled,
+                              })
+                            }
+                            className={`flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                              profile.aiAutoReplyEnabled
+                                ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                            }`}
+                          >
+                            <Bot className="w-3.5 h-3.5" />
+                            <span>
+                              {profile.aiAutoReplyEnabled
+                                ? lang === 'bn'
+                                  ? 'AI অটো: চালু'
+                                  : 'AI Auto: ON'
+                                : lang === 'bn'
+                                  ? 'AI অটো: বন্ধ'
+                                  : 'AI Auto: OFF'}
+                            </span>
+                          </button>
+                        </div>
+
+                        {isEditing && (
+                          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                            <input
+                              type="text"
+                              value={editGirlDraft.name ?? profile.name}
+                              onChange={(e) =>
+                                setEditGirlDraft((p) => ({ ...p, name: e.target.value }))
+                              }
+                              placeholder={lang === 'bn' ? 'নাম' : 'Nam'}
+                              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                            />
+                            <input
+                              type="text"
+                              value={editGirlDraft.tagline ?? profile.tagline}
+                              onChange={(e) =>
+                                setEditGirlDraft((p) => ({ ...p, tagline: e.target.value }))
+                              }
+                              placeholder={lang === 'bn' ? 'ট্যাগলাইন' : 'Tagline'}
+                              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                            />
+                            <textarea
+                              rows={2}
+                              value={editGirlDraft.description ?? profile.description}
+                              onChange={(e) =>
+                                setEditGirlDraft((p) => ({ ...p, description: e.target.value }))
+                              }
+                              placeholder={lang === 'bn' ? 'জীবনগল্প ও বিবরণ' : 'Jibongolpo o Biboron'}
+                              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                            />
+                            <textarea
+                              rows={3}
+                              maxLength={FIELD_LIMITS.GIRL_AI_PROMPT_MAX}
+                              value={editGirlDraft.aiCustomPrompt ?? profile.aiCustomPrompt ?? ''}
+                              onChange={(e) =>
+                                setEditGirlDraft((p) => ({
+                                  ...p,
+                                  aiCustomPrompt: e.target.value,
+                                }))
+                              }
+                              placeholder={
+                                lang === 'bn'
+                                  ? 'AI ট্রেনিং নির্দেশনা (স্বভাব, গল্প ও কথা বলার নিয়ম)'
+                                  : 'AI training nirdeshona (swobhab, golpo o kothar niyom)'
+                              }
+                              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                            />
+                            <textarea
+                              rows={2}
+                              value={editGirlDraft.greetingMessage ?? profile.greetingMessage}
+                              onChange={(e) =>
+                                setEditGirlDraft((p) => ({
+                                  ...p,
+                                  greetingMessage: e.target.value,
+                                }))
+                              }
+                              placeholder={lang === 'bn' ? 'প্রথম ওয়েলকাম মেসেজ' : 'Welcome message'}
+                              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                            />
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => void handleSaveEditedGirl(profile.id)}
+                                className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                              >
+                                {isSaving ? '...' : lang === 'bn' ? 'সেভ করুন' : 'Save Korun'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingGirlId(null);
+                                  setEditGirlDraft({});
+                                }}
+                                className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
+                              >
+                                {lang === 'bn' ? 'বাতিল' : 'Batil'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGirlId(isEditing ? null : profile.id);
+                                setEditGirlDraft({
+                                  name: profile.name,
+                                  tagline: profile.tagline,
+                                  description: profile.description,
+                                  aiCustomPrompt: profile.aiCustomPrompt ?? '',
+                                  greetingMessage: profile.greetingMessage,
+                                  offlineAutoReply: profile.offlineAutoReply,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>{lang === 'bn' ? 'সম্পাদনা' : 'Edit'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTrainProfileId(profile.id);
+                                setSection('ai_training');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-violet-700 bg-violet-50 hover:bg-violet-100 rounded-lg cursor-pointer"
+                            >
+                              <BrainCircuit className="w-3.5 h-3.5" />
+                              <span>{lang === 'bn' ? 'AI ট্রেনিং' : 'AI Train'}</span>
+                            </button>
+
+                            {!profile.isDefault &&
+                              (confirmDeleteGirlId === profile.id ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await deleteCustomGirlProfile(profile.id);
+                                      setConfirmDeleteGirlId(null);
+                                    }}
+                                    className="px-2.5 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                  >
+                                    {lang === 'bn' ? 'নিশ্চিত মুছুন' : 'Confirm'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteGirlId(null)}
+                                    className="px-2 py-1 text-xs text-slate-500 cursor-pointer"
+                                  >
+                                    {lang === 'bn' ? 'না' : 'Na'}
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteGirlId(profile.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>{lang === 'bn' ? 'মুছুন' : 'Muchun'}</span>
+                                </button>
+                              ))}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileFilterId(profile.id);
+                              setSection('inbox');
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer"
+                          >
+                            <Inbox className="w-3.5 h-3.5" />
+                            <span>{lang === 'bn' ? 'ইনবক্স দেখুন' : 'Inbox Dekhun'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 2B: DEDICATED AI TRAINING STUDIO */}
+          {section === 'ai_training' && (
+            <div className="flex-1 overflow-y-auto p-4 lg:p-6">
+              <div className="max-w-7xl mx-auto space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                      <BrainCircuit className="w-5 h-5 text-rose-600 shrink-0" />
+                      <span>
+                        {lang === 'bn'
+                          ? 'AI ট্রেনিং ও পারসোনা কন্ট্রোল সেন্টার'
+                          : 'AI Training o Persona Control'}
+                      </span>
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                      {lang === 'bn'
+                        ? 'এখানে আপনি আপনার সব কথা AI-কে শেখাতে পারবেন — মাস্টার নির্দেশনা সব প্রোফাইলে কাজ করবে এবং নিচে প্রতিটি মেয়ের আলাদা পরিচয়, জীবনগল্প ও কথা বলার ধরন ট্রেনিং দিতে পারবেন।'
+                        : 'Ekhane master AI niyom o proti meyer alada porichoy, jibongolpo o kothar style train korte parben.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSection('profiles')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{lang === 'bn' ? 'সব প্রোফাইল দেখুন' : 'Sob Profile Dekhun'}</span>
+                  </button>
+                </div>
+
+                {/* Live AI Server Status & Interactive Simulator */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-blue-600" />
+                        <span>
+                          {lang === 'bn'
+                            ? 'লাইভ AI ট্রেনিং টেস্ট (রিপ্লাই পরীক্ষা করুন)'
+                            : 'Live AI Training Test Simulator'}
+                        </span>
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {aiServerStatus === 'ready'
+                          ? lang === 'bn'
+                            ? 'AI সার্ভার সক্রিয় আছে — যেকোনো মেয়ের নাম সিলেক্ট করে পরীক্ষা করুন সে কেমন উত্তর দেয়।'
+                            : 'AI server active — profile select kore check korun kemon uttor dey.'
+                          : aiServerStatus === 'missing_key'
+                            ? lang === 'bn'
+                              ? 'সার্ভারে GEMINI_API_KEY সেট করা নেই — Cloudflare/Hosting Environment Variables-এ কী যোগ করুন।'
+                              : 'Server-e GEMINI_API_KEY set kora nei.'
+                            : aiServerStatus === 'checking'
+                              ? lang === 'bn'
+                                ? 'সার্ভার যাচাই হচ্ছে...'
+                                : 'Server check hochhe...'
+                              : lang === 'bn'
+                                ? 'লাইভ সার্ভার পাওয়া যায়নি — আপডেট করা কোড tumpa.online-এ deploy করুন।'
+                                : 'Live server pawa jayni — notun code tumpa.online-e deploy korun.'}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-full ${
+                        aiServerStatus === 'ready'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {aiServerStatus === 'ready'
+                        ? lang === 'bn'
+                          ? 'AI চালু আছে'
+                          : 'AI Chalu'
+                        : lang === 'bn'
+                          ? 'চেক দরকার'
+                          : 'Check Dorkar'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <select
+                      value={trainProfileId}
+                      onChange={(e) => setTrainProfileId(e.target.value)}
+                      className="sm:w-48 px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 cursor-pointer"
+                    >
+                      {profilesList.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={testPromptInput}
+                      onChange={(e) => setTestPromptInput(e.target.value)}
+                      placeholder={
+                        lang === 'bn'
+                          ? 'ক্লায়েন্ট হিসেবে কোনো মেসেজ লিখে পরীক্ষা করুন...'
+                          : 'Client hishebe kichu likhe test korun...'
+                      }
+                      className="flex-1 px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleTestLiveAiReply(true)}
+                      disabled={testingAiLive}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl cursor-pointer shrink-0"
+                    >
+                      {testingAiLive
+                        ? lang === 'bn'
+                          ? 'উত্তর তৈরি হচ্ছে...'
+                          : 'Test hochhe...'
+                        : lang === 'bn'
+                          ? 'উত্তর পরীক্ষা করুন'
+                          : 'Reply Test Korun'}
+                    </button>
+                  </div>
+
+                  {aiLiveTestResult && (
+                    <div
+                      className={`rounded-xl px-3.5 py-2.5 text-xs border ${
+                        aiLiveTestResult.ok
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-rose-50 border-rose-200 text-rose-900'
+                      }`}
+                    >
+                      {aiLiveTestResult.message}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* Left: Master Global AI Rules */}
+                  <form
+                    onSubmit={handleSaveSettings}
+                    className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4 h-fit"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-slate-900">
+                          {lang === 'bn'
+                            ? 'মাস্টার AI ট্রেনিং (সবার জন্য মূল নিয়ম)'
+                            : 'Master AI Training (Sobar Jonno)'}
+                        </h2>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {lang === 'bn'
+                            ? 'এখানে যা লিখবেন সব মেয়ের আইডিতেই অটো-রিপ্লাই দেওয়ার সময় তা কঠোরভাবে মেনে চলবে।'
+                            : 'Ekhane ja likhben sob meyer ID-tei AI ta mene cholbe.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettingsForm((prev) => ({
+                            ...prev,
+                            aiPersonaNotes: DEFAULT_AI_PERSONA_NOTES,
+                          }))
+                        }
+                        className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer shrink-0"
+                      >
+                        {lang === 'bn' ? 'ডিফল্ট' : 'Default'}
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        {lang === 'bn'
+                          ? 'দ্রুত নিয়ম যোগ করতে ট্যাপ করুন:'
+                          : 'Chotpot niyom jog korte tap korun:'}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {AI_QUICK_TRAINING_RULES.map((rule) => (
+                          <button
+                            key={rule}
+                            type="button"
+                            onClick={() =>
+                              setSettingsForm((prev) => {
+                                const current = (prev.aiPersonaNotes || '').trim();
+                                if (current.includes(rule)) return prev;
+                                const next = current ? `${current}\n- ${rule}` : `- ${rule}`;
+                                return {
+                                  ...prev,
+                                  aiPersonaNotes: next.slice(
+                                    0,
+                                    FIELD_LIMITS.AI_PERSONA_NOTES_MAX,
+                                  ),
+                                };
+                              })
+                            }
+                            className="px-2.5 py-1 text-[11px] font-medium bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200/80 rounded-lg text-left cursor-pointer"
+                          >
+                            + {rule}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          {lang === 'bn'
+                            ? 'আপনার শেখানো নির্দেশনা'
+                            : 'Apnar Shekhano Nirdeshona'}
+                        </label>
+                        <span className="text-[11px] text-slate-400 tabular-nums">
+                          {(settingsForm.aiPersonaNotes ?? DEFAULT_AI_PERSONA_NOTES).length}/
+                          {FIELD_LIMITS.AI_PERSONA_NOTES_MAX}
+                        </span>
+                      </div>
+                      <textarea
+                        rows={8}
+                        maxLength={FIELD_LIMITS.AI_PERSONA_NOTES_MAX}
+                        value={settingsForm.aiPersonaNotes ?? DEFAULT_AI_PERSONA_NOTES}
+                        onChange={(e) =>
+                          setSettingsForm((prev) => ({
+                            ...prev,
+                            aiPersonaNotes: e.target.value,
+                          }))
+                        }
+                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none leading-relaxed"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        {lang === 'bn' ? 'অটো-রিপ্লাই মোড' : 'Auto-Reply Mode'}
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            {
+                              value: 'always',
+                              bn: 'সবসময় চালু',
+                              banglish: 'Sobsomoy Chalu',
+                            },
+                            {
+                              value: 'offline_only',
+                              bn: 'শুধু অফলাইনে',
+                              banglish: 'Shudhu Offline-e',
+                            },
+                          ] as Array<{ value: AiChatMode; bn: string; banglish: string }>
+                        ).map((opt) => {
+                          const activeMode: AiChatMode =
+                            settingsForm.aiMode === 'offline_only' ? 'offline_only' : 'always';
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                setSettingsForm((prev) => ({
+                                  ...prev,
+                                  aiEnabled: true,
+                                  aiMode: opt.value,
+                                }))
+                              }
+                              className={`px-3 py-2 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
+                                activeMode === opt.value
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {lang === 'bn' ? opt.bn : opt.banglish}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {settingsSavedMsg && (
+                      <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>{settingsSavedMsg}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={savingSettings}
+                      className="w-full py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-xl cursor-pointer"
+                    >
+                      {savingSettings
+                        ? lang === 'bn'
+                          ? 'সংরক্ষণ হচ্ছে...'
+                          : 'Save hochhe...'
+                        : lang === 'bn'
+                          ? 'মাস্টার AI ট্রেনিং সেভ করুন'
+                          : 'Master AI Training Save Korun'}
+                    </button>
+                  </form>
+
+                  {/* Right: Per-Girl Identity, Backstory & AI Behavior */}
+                  <form
+                    onSubmit={handleSaveTrainedGirl}
+                    className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4"
+                  >
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">
+                        {lang === 'bn'
+                          ? 'প্রতিটি মেয়ের আলাদা পরিচয় ও ট্রেনিং'
+                          : 'Proti Meyer Alada Porichoy o Training'}
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {lang === 'bn'
+                          ? 'যেকোনো মেয়ের উপর ক্লিক করে তাঁর নিজের নাম, গল্প (কে সিঙ্গেল বা কার কি কষ্ট) ও কথা বলার ধরন ঠিক করে দিন।'
+                          : 'Proti meyer nam, jibongolpo o kotha bolar dhoron ekhane alada bhabe set korun.'}
+                      </p>
+                    </div>
+
+                    {/* Profile Picker Pills */}
+                    <div className="flex flex-wrap gap-2 pb-2 border-b border-slate-100">
+                      {profilesList.map((p) => {
+                        const selected = selectedTrainProfile?.id === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setTrainProfileId(p.id)}
+                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] text-white border-transparent'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Avatar src={p.avatarURL} name={p.name} size="xs" online={p.isOnline} />
+                            <span>{p.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedTrainProfile && (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              {lang === 'bn'
+                                ? `${selectedTrainProfile.name}-এর ট্যাগলাইন`
+                                : `${selectedTrainProfile.name}-er Tagline`}
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              maxLength={FIELD_LIMITS.TAGLINE_MAX}
+                              value={trainTagline}
+                              onChange={(e) => setTrainTagline(e.target.value)}
+                              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              {lang === 'bn'
+                                ? 'প্রথম ওয়েলকাম মেসেজ'
+                                : 'Prothom Welcome Message'}
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              maxLength={FIELD_LIMITS.GREETING_MAX}
+                              value={trainGreeting}
+                              onChange={(e) => setTrainGreeting(e.target.value)}
+                              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            {lang === 'bn'
+                              ? 'জীবনগল্প ও চারিত্রিক পরিচয় (কেন কথা বলে / সম্পর্ক স্ট্যাটাস)'
+                              : 'Jibongolpo o Charitrik Porichoy'}
+                          </label>
+                          <textarea
+                            rows={2}
+                            maxLength={FIELD_LIMITS.GIRL_DESC_MAX}
+                            value={trainDescription}
+                            onChange={(e) => setTrainDescription(e.target.value)}
+                            className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none leading-relaxed"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="block text-xs font-semibold text-slate-700">
+                              {lang === 'bn'
+                                ? `${selectedTrainProfile.name}-এর বিশেষ AI ট্রেনিং নির্দেশনা`
+                                : `${selectedTrainProfile.name}-er Bishesh AI Training Nirdeshona`}
+                            </label>
+                            <span className="text-[11px] text-slate-400 tabular-nums">
+                              {trainCustomPrompt.length}/{FIELD_LIMITS.GIRL_AI_PROMPT_MAX}
+                            </span>
+                          </div>
+                          <textarea
+                            rows={6}
+                            maxLength={FIELD_LIMITS.GIRL_AI_PROMPT_MAX}
+                            value={trainCustomPrompt}
+                            onChange={(e) => setTrainCustomPrompt(e.target.value)}
+                            placeholder={
+                              lang === 'bn'
+                                ? 'এই মেয়েটি কিভাবে কথা বলবে, নিজের নাম/পরিচয় কি বলবে, সিঙ্গেল নাকি পুরনো কষ্ট আছে—সব বিস্তারিত লিখুন...'
+                                : 'Ei meye kibhabe kotha bolbe, nijer nam o porichoy ki bolbe ta likhun...'
+                            }
+                            className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none leading-relaxed"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            {lang === 'bn' ? 'অফলাইন বার্তা (যদি AI বন্ধ থাকে)' : 'Offline Barta'}
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={FIELD_LIMITS.OFFLINE_REPLY_MAX}
+                            value={trainOfflineReply}
+                            onChange={(e) => setTrainOfflineReply(e.target.value)}
+                            className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
+
+                        {trainFeedback && (
+                          <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>{trainFeedback}</span>
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={savingTrainProfile}
+                          className={`px-5 py-2.5 text-xs font-semibold text-white rounded-xl cursor-pointer disabled:opacity-50 ${
+                            romanticMode
+                              ? 'bg-gradient-to-r from-[#E11D48] to-[#DB2777] hover:opacity-95'
+                              : 'bg-blue-600 hover:bg-blue-700'
+                          }`}
+                        >
+                          {savingTrainProfile
+                            ? lang === 'bn'
+                              ? 'সেভ হচ্ছে...'
+                              : 'Save hochhe...'
+                            : lang === 'bn'
+                              ? `${selectedTrainProfile.name}-এর AI ট্রেনিং সেভ করুন`
+                              : `${selectedTrainProfile.name}-er AI Training Save Korun`}
+                        </button>
+                      </>
+                    )}
+                  </form>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 3: MESSENGER ADMIN INBOX */}
+          {section === 'inbox' && (
+            <div className="flex-1 flex min-h-0 max-w-7xl w-full mx-auto bg-white lg:my-4 lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-sm overflow-hidden">
+              {/* Left Thread Directory */}
+              <aside
+                className={`${
+                  selectedThreadId ? 'hidden md:flex' : 'flex'
+                } flex-col min-h-0 w-full md:w-84 lg:w-96 border-r border-slate-200 bg-white shrink-0`}
+              >
+                <div className="p-4 border-b border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h1 className="text-base font-bold text-slate-900">
+                      {lang === 'bn' ? 'সকল ইউজার চ্যাট' : 'Sokol User Chat'}
+                    </h1>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {filteredThreads.length} {lang === 'bn' ? 'টি' : 'ti'}
+                    </span>
+                  </div>
+
+                  {/* Girl Profile Filter Chips */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setProfileFilterId('all')}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer ${
+                        profileFilterId === 'all'
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {lang === 'bn' ? 'সব আইডি' : 'Sob ID'}
+                    </button>
+                    {profilesList.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setProfileFilterId(p.id)}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer ${
+                          profileFilterId === p.id
+                            ? romanticMode
+                              ? 'bg-[#E11D48] text-white'
+                              : 'bg-blue-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={
+                        lang === 'bn'
+                          ? 'নাম, মোবাইল, ঠিকানা বা মেসেজ খুঁজুন...'
+                          : 'Nam, phone, thikana ba message khujun...'
+                      }
+                      className="w-full min-h-[42px] pl-9 pr-3 py-2 text-base sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+                    {(['all', 'unread', 'resolved'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setInboxFilter(tab)}
+                        className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          inboxFilter === tab
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {tab === 'all'
+                          ? lang === 'bn'
+                            ? 'সব'
+                            : 'Sob'
+                          : tab === 'unread'
+                            ? lang === 'bn'
+                              ? `অপঠিত (${totalUnreadCount})`
+                              : `Opothito (${totalUnreadCount})`
+                            : lang === 'bn'
+                              ? 'সমাধান'
+                              : 'Somadhan'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
             {/* Thread List */}
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
               {loadingThreads ? (
                 <div className="p-6 text-center text-xs text-slate-500">
-                  {lang === 'bn' ? 'কনভার্সেশন লোড হচ্ছে...' : 'Loading conversations...'}
+                  {lang === 'bn' ? 'কনভার্সেশন লোড হচ্ছে...' : 'Conversation load hochhe...'}
                 </div>
               ) : filteredThreads.length === 0 ? (
                 <div className="p-8 text-center space-y-2">
                   <p className="text-sm font-medium text-slate-700">
-                    {lang === 'bn' ? 'কোনো চ্যাট পাওয়া যায়নি' : 'No conversations found'}
+                    {lang === 'bn' ? 'কোনো চ্যাট পাওয়া যায়নি' : 'Kono chat pawa jayni'}
                   </p>
                   <p className="text-xs text-slate-500">
                     {lang === 'bn'
                       ? 'কোনো ক্লায়েন্ট লগইন করে মেসেজ পাঠালে এখানে সাথে সাথে দেখা যাবে।'
-                      : 'When clients sign in and message you, their threads appear here instantly.'}
+                      : 'Kono client login kore message pathale ekhane sathe sathe dekha jabe.'}
                   </p>
                 </div>
               ) : (
@@ -1508,6 +3259,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     const isSelected = t.id === selectedThreadId;
                     const isUnread = t.unreadByAdmin > 0;
                     const isConfirmingThreadDelete = confirmDeleteThreadId === t.id;
+                    const threadPid = getProfileIdFromThread(t);
+                    const threadProfileName = profilesById[threadPid]?.name || threadPid;
+                    const threadCycles = linkStatesMap[t.clientId]?.cycleCount ?? 0;
                     return (
                       <div
                         key={t.id}
@@ -1540,8 +3294,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 {formatRelativeTime(t.lastMessageAt, lang)}
                               </span>
                             </div>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-rose-50 text-rose-700 truncate max-w-[140px]">
+                                {threadProfileName}
+                              </span>
+                              {threadCycles > 0 && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-blue-50 text-blue-700 tabular-nums">
+                                  {lang === 'bn' ? `অ্যাড: ${threadCycles}` : `Ad: ${threadCycles}`}
+                                </span>
+                              )}
+                            </div>
                             {(t.clientPhone || t.clientAddress) && (
-                              <p className="text-[11px] text-slate-500 truncate">
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
                                 {[t.clientPhone, t.clientAddress].filter(Boolean).join(' · ')}
                               </p>
                             )}
@@ -1552,17 +3316,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 }`}
                               >
                                 {t.lastMessageText
-                                  ? `${t.lastMessageSender === 'admin' ? (lang === 'bn' ? 'আপনি: ' : 'You: ') : ''}${t.lastMessageText}`
+                                  ? `${t.lastMessageSender === 'admin' ? (lang === 'bn' ? 'আপনি: ' : 'Apni: ') : ''}${t.lastMessageText}`
                                   : lang === 'bn'
                                     ? 'নতুন ইউজার যুক্ত হয়েছে'
-                                    : 'New user connected'}
+                                    : 'Notun user jukto hoyeche'}
                               </p>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {t.lastMessageSender === 'admin' &&
                                   (t.unreadByClient === 0 ? (
                                     <span
                                       title={
-                                        lang === 'bn' ? 'ক্লায়েন্ট দেখেছেন' : 'Seen by client'
+                                        lang === 'bn' ? 'ক্লায়েন্ট দেখেছেন' : 'Client dekhechen'
                                       }
                                       className="inline-flex items-center text-blue-600"
                                     >
@@ -1573,7 +3337,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                       title={
                                         lang === 'bn'
                                           ? 'পাঠানো হয়েছে (এখনো দেখেননি)'
-                                          : 'Sent (Not seen yet)'
+                                          : 'Pathano hoyeche (ekhono dekhenni)'
                                       }
                                       className="inline-flex items-center text-slate-400"
                                     >
@@ -1602,14 +3366,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 ? '...'
                                 : lang === 'bn'
                                   ? 'মুছুন'
-                                  : 'Delete'}
+                                  : 'Muchun'}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteThreadId(null)}
                               className="px-1.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200 rounded-md cursor-pointer"
                             >
-                              {lang === 'bn' ? 'না' : 'No'}
+                              {lang === 'bn' ? 'না' : 'Na'}
                             </button>
                           </div>
                         ) : (
@@ -1619,9 +3383,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             aria-label={
                               lang === 'bn'
                                 ? `${t.clientName}-এর চ্যাট মুছুন`
-                                : `Delete ${t.clientName} chat`
+                                : `${t.clientName}-er chat muchun`
                             }
-                            title={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Delete entire chat'}
+                            title={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Puro chat muchun'}
                             className="min-w-[34px] min-h-[34px] rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1637,7 +3401,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         onClick={() => setThreadLimit((prev) => prev + 50)}
                         className="w-full py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                       >
-                        {lang === 'bn' ? 'আরও ৫০টি চ্যাট লোড করুন' : 'Load 50 more threads'}
+                        {lang === 'bn' ? 'আরও ৫০টি চ্যাট লোড করুন' : 'Aro 50ti chat load korun'}
                       </button>
                     </div>
                   )}
@@ -1660,12 +3424,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <h2 className="text-base font-bold text-slate-900">
                   {lang === 'bn'
                     ? 'কথা বলতে বাম দিক থেকে একজন ইউজার নির্বাচন করুন'
-                    : 'Select a client thread to start replying'}
+                    : 'Kotha bolte bam dik theke ekjon user select korun'}
                 </h2>
                 <p className="text-xs text-slate-500 max-w-sm mt-1 leading-relaxed">
                   {lang === 'bn'
                     ? 'আপনি প্রতিটি ইউজারের সাথে টেক্সট, ছবি, নারী কণ্ঠে ভয়েস এবং ভিডিও শেয়ার করতে পারবেন অথবা সবার জন্য মেসেজ ট্যাব থেকে একসাথে সবাইকে বার্তা পাঠাতে পারবেন।'
-                    : 'Reply privately with text, photos, female-converted voice, and video, or broadcast to all users.'}
+                    : 'Apni proti user-er sathe text, chobi, nari konthe voice ebong video pathate parben ba Broadcast tab theke sobaike ekshathe barta pathate parben.'}
                 </p>
               </div>
             ) : (
@@ -1705,10 +3469,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {selectedThread.status === 'resolved'
                             ? lang === 'bn'
                               ? 'সমাধানকৃত'
-                              : 'Resolved'
+                              : 'Somadhankrito'
                             : lang === 'bn'
                               ? 'চলমান'
-                              : 'Open'}
+                              : 'Choloman'}
                         </span>
                         {selectedThreadPushReady !== null && (
                           <span
@@ -1721,12 +3485,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             {selectedThreadPushReady ? (
                               <>
                                 <Bell className="w-2.5 h-2.5" />
-                                {lang === 'bn' ? 'ফোনে পুশ চালু' : 'Push Ready'}
+                                {lang === 'bn' ? 'ফোনে পুশ চালু' : 'Push Chalu'}
                               </>
                             ) : (
                               <>
                                 <BellOff className="w-2.5 h-2.5" />
-                                {lang === 'bn' ? 'ফোনে পুশ বন্ধ' : 'Push Off'}
+                                {lang === 'bn' ? 'ফোনে পুশ বন্ধ' : 'Push Bondho'}
                               </>
                             )}
                           </span>
@@ -1744,12 +3508,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             {selectedThread.unreadByClient === 0 ? (
                               <>
                                 <CheckCheck className="w-2.5 h-2.5" />
-                                {lang === 'bn' ? 'দেখেছেন' : 'Seen'}
+                                {lang === 'bn' ? 'দেখেছেন' : 'Dekhechen'}
                               </>
                             ) : (
                               <>
                                 <Check className="w-2.5 h-2.5" />
-                                {lang === 'bn' ? 'পাঠানো হয়েছে' : 'Sent'}
+                                {lang === 'bn' ? 'পাঠানো হয়েছে' : 'Pathano'}
                               </>
                             )}
                           </span>
@@ -1777,7 +3541,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <span className="hidden sm:inline">
                         {lang === 'bn'
                           ? `ছবি ও ভিডিও (${selectedMediaCount})`
-                          : `Pics & Videos (${selectedMediaCount})`}
+                          : `Chobi o Video (${selectedMediaCount})`}
                       </span>
                     </button>
 
@@ -1788,14 +3552,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       title={
                         lang === 'bn'
                           ? 'ভিডিও কল (লক / বন্ধ রাখা)'
-                          : 'Video Call (Locked / Off)'
+                          : 'Video Call (Lock / Bondho)'
                       }
                       className="inline-flex items-center justify-center gap-1 min-w-[36px] min-h-[36px] p-1.5 sm:px-3 sm:py-1.5 text-xs font-medium text-slate-500 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Video className="w-3.5 h-3.5 text-slate-400" />
                       <Lock className="w-3 h-3 text-slate-500" />
                       <span className="hidden lg:inline">
-                        {lang === 'bn' ? 'ভিডিও কল (লক)' : 'Video Call (Off)'}
+                        {lang === 'bn' ? 'ভিডিও কল (লক)' : 'Video Call (Lock)'}
                       </span>
                     </button>
 
@@ -1812,14 +3576,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <>
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">
-                            {lang === 'bn' ? 'পুনরায় খুলুন' : 'Reopen'}
+                            {lang === 'bn' ? 'পুনরায় খুলুন' : 'Abar Khulun'}
                           </span>
                         </>
                       ) : (
                         <>
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">
-                            {lang === 'bn' ? 'সমাধান' : 'Resolve'}
+                            {lang === 'bn' ? 'সমাধান' : 'Somadhan'}
                           </span>
                         </>
                       )}
@@ -1832,13 +3596,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           prev === selectedThread.id ? null : selectedThread.id,
                         )
                       }
-                      title={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Delete Chat'}
-                      aria-label={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Delete Chat'}
+                      title={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Puro Chat Muchun'}
+                      aria-label={lang === 'bn' ? 'পুরো চ্যাট মুছুন' : 'Puro Chat Muchun'}
                       className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] p-1.5 sm:px-3 sm:py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">
-                        {lang === 'bn' ? 'চ্যাট মুছুন' : 'Delete'}
+                        {lang === 'bn' ? 'চ্যাট মুছুন' : 'Muchun'}
                       </span>
                     </button>
                   </div>
@@ -1849,7 +3613,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <span className="font-medium">
                       {lang === 'bn'
                         ? `${selectedThread.clientName}-এর সব মেসেজ ও চ্যাট স্থায়ীভাবে মুছে ফেলবেন?`
-                        : `Permanently delete all messages and chat with ${selectedThread.clientName}?`}
+                        : `${selectedThread.clientName}-er sob message o chat sthayibhabe muche felben?`}
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
@@ -1861,17 +3625,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         {deletingThreadId === selectedThread.id
                           ? lang === 'bn'
                             ? 'মুছা হচ্ছে...'
-                            : 'Deleting...'
+                            : 'Mucha hochhe...'
                           : lang === 'bn'
                             ? 'হ্যাঁ, সব মুছুন'
-                            : 'Yes, Delete All'}
+                            : 'Hya, Sob Muchun'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteThreadId(null)}
                         className="px-3 py-1.5 bg-white border border-red-200 text-slate-700 hover:bg-slate-50 font-medium rounded-lg cursor-pointer"
                       >
-                        {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                        {lang === 'bn' ? 'বাতিল' : 'Batil'}
                       </button>
                     </div>
                   </div>
@@ -1911,11 +3675,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <span className="font-medium text-slate-800 tabular-nums">
                           {lang === 'bn'
                             ? `লিংক কাউন্টার: ${countInCycle}/${linksConfig.messagesBeforeLink}`
-                            : `Link Step: ${countInCycle}/${linksConfig.messagesBeforeLink}`}
+                            : `Link Counter: ${countInCycle}/${linksConfig.messagesBeforeLink}`}
                         </span>
                         <span className="text-slate-400">·</span>
                         <span className="truncate max-w-[240px] text-slate-600">
-                          {lang === 'bn' ? 'পরবর্তী লিংক: ' : 'Next: '}
+                          {lang === 'bn' ? 'পরবর্তী লিংক: ' : 'Poroborti: '}
                           <span className="font-mono text-slate-800">
                             {nextUrl ? formatShortLinkLabel(nextUrl) : '—'}
                           </span>
@@ -1927,7 +3691,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           aria-label={
                             lang === 'bn'
                               ? 'এই আইডিতে কোন লিংক প্রথমে যাবে'
-                              : 'First link for this user ID'
+                              : 'Ei ID-te kon link prothome jabe'
                           }
                           disabled={assigningUserId === selectedThread.clientId}
                           value={st?.assignedFirstLink ?? ''}
@@ -1942,7 +3706,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <option value="">
                             {lang === 'bn'
                               ? 'অটো রোটেট (সব লিংক)'
-                              : 'Auto Rotate (All Links)'}
+                              : 'Auto Rotate (Sob Link)'}
                           </option>
                           {linksConfig.links.map((lnk, idx) => (
                             <option key={lnk} value={lnk}>
@@ -1952,10 +3716,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         </select>
                         <button
                           type="button"
-                          onClick={() => setSection('links')}
+                          onClick={() => setSection('ads')}
                           className="text-xs font-medium text-blue-600 hover:text-blue-700 whitespace-nowrap cursor-pointer"
                         >
-                          {lang === 'bn' ? 'সব রিভিউ' : 'Review All'}
+                          {lang === 'bn' ? 'সব রিভিউ' : 'Sob Dekhun'}
                         </button>
                       </div>
                     </div>
@@ -1969,7 +3733,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <span>
                         {lang === 'bn'
                           ? 'ভিডিও কল অপশনটি বর্তমানে লক/বন্ধ অবস্থায় রয়েছে। নিচ থেকে ছবি, ভিডিও ক্লিপ বা নারী কণ্ঠে ভয়েস মেসেজ পাঠাতে পারবেন।'
-                          : 'Live video calling is locked/off. You can share photos, video clips, or voice messages below.'}
+                          : 'Video call option bortomane lock/bondho ache. Niche theke chobi, video ba nari konthe voice pathate parben.'}
                       </span>
                     </span>
                     <button
@@ -1977,7 +3741,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       onClick={() => setVideoCallNotice(false)}
                       className="text-slate-500 hover:text-slate-800 font-medium cursor-pointer shrink-0"
                     >
-                      {lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                      {lang === 'bn' ? 'বন্ধ করুন' : 'Bondho Korun'}
                     </button>
                   </div>
                 )}
@@ -1997,7 +3761,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <span>
                           {lang === 'bn'
                             ? '৬০ মিনিট পর পুরনো মেসেজ স্বয়ংক্রিয়ভাবে মুছে যায় (সর্বশেষ ৪টি থাকে)'
-                            : 'Messages older than 60m auto-delete (latest 4 kept)'}
+                            : '60 min por purono message auto muche jay (shesh 4ti thake)'}
                         </span>
                       </div>
                     </div>
@@ -2009,20 +3773,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           onClick={() => setMsgLimit((prev) => prev + 60)}
                           className="px-4 py-1.5 text-xs font-medium text-[#050505] bg-[#F0F2F5] hover:bg-[#E4E6EB] rounded-full cursor-pointer"
                         >
-                          {lang === 'bn' ? 'আগের মেসেজ লোড করুন' : 'Load earlier messages'}
+                          {lang === 'bn' ? 'আগের মেসেজ লোড করুন' : 'Ager message load korun'}
                         </button>
                       </div>
                     )}
 
                     {loadingMessages ? (
                       <div className="py-12 text-center text-xs text-[#65676B]">
-                        {lang === 'bn' ? 'মেসেজ লোড হচ্ছে...' : 'Loading messages...'}
+                        {lang === 'bn' ? 'মেসেজ লোড হচ্ছে...' : 'Message load hochhe...'}
                       </div>
                     ) : messages.length === 0 ? (
                       <div className="py-12 text-center text-xs text-[#65676B]">
                         {lang === 'bn'
                           ? 'এই ইউজারের সাথে এখনো কোনো মেসেজ আদান-প্রদান হয়নি। নিচে লিখে বা ছবি/ভিডিও/অডিও দিয়ে কথোপকথন শুরু করুন।'
-                          : 'No messages exchanged yet. Send text, photo, voice, or video below.'}
+                          : 'Ei user-er sathe ekhono kono message hoyni. Niche likhe ba chobi/video pathiye kotha shuru korun.'}
                       </div>
                     ) : (
                       messages.map((m) => {
@@ -2035,8 +3799,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSelectAdminReply(m)}
-                            aria-label={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
-                            title={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply'}
+                            aria-label={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply korun'}
+                            title={lang === 'bn' ? 'রিপ্লাই করুন' : 'Reply korun'}
                             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] text-[#65676B] hover:text-[#0084FF] hover:bg-[#EBF5FF] rounded transition-colors cursor-pointer"
                           >
                             <Reply className="w-3 h-3" />
@@ -2056,26 +3820,26 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 ? '...'
                                 : lang === 'bn'
                                   ? 'মুছুন'
-                                  : 'Delete'}
+                                  : 'Muchun'}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteMsgId(null)}
                               className="px-1.5 py-0.5 text-[11px] font-medium text-[#65676B] hover:text-[#050505] cursor-pointer"
                             >
-                              {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                              {lang === 'bn' ? 'বাতিল' : 'Batil'}
                             </button>
                           </span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteMsgId(m.id)}
-                            aria-label={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
-                            title={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
+                            aria-label={lang === 'bn' ? 'মেসেজ মুছুন' : 'Message muchun'}
+                            title={lang === 'bn' ? 'মেসেজ মুছুন' : 'Message muchun'}
                             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] text-[#65676B] hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
-                            <span>{lang === 'bn' ? 'মুছুন' : 'Delete'}</span>
+                            <span>{lang === 'bn' ? 'মুছুন' : 'Muchun'}</span>
                           </button>
                         );
 
@@ -2120,7 +3884,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                     {deleteControls}
                                     <span className="text-[11px] text-[#8A8D91] tabular-nums">
                                       {m.senderRole === 'system'
-                                        ? `${lang === 'bn' ? 'অটো মেসেজ' : 'Auto Reply'} · `
+                                        ? `${lang === 'bn' ? 'অটো মেসেজ' : 'Auto Message'} · `
                                         : ''}
                                       {formatMessageTime(m.createdAt, lang)}
                                     </span>
@@ -2136,13 +3900,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                         name={selectedThread.clientName}
                                         size="xs"
                                       />
-                                      <span>{lang === 'bn' ? 'দেখেছেন' : 'Seen'}</span>
+                                      <span>{lang === 'bn' ? 'দেখেছেন' : 'Dekhechen'}</span>
                                     </div>
                                   )}
                                   {isLastSentPending && (
                                     <div className="flex items-center gap-1 px-1 text-[11px] text-[#8A8D91]">
                                       <Check className="w-3 h-3 shrink-0" />
-                                      <span>{lang === 'bn' ? 'পাঠানো হয়েছে' : 'Sent'}</span>
+                                      <span>{lang === 'bn' ? 'পাঠানো হয়েছে' : 'Pathano'}</span>
                                     </div>
                                   )}
                                 </div>
@@ -2208,7 +3972,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   placeholder={
                     lang === 'bn'
                       ? `${selectedThread.clientName}-কে মেসেজ লিখুন...`
-                      : `Message ${selectedThread.clientName}...`
+                      : `${selectedThread.clientName}-ke message likhun...`
                   }
                   onSendPayload={handleSendAdminPayload}
                 />
@@ -2229,22 +3993,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   {editingBroadcastId
                     ? lang === 'bn'
                       ? 'ব্রডকাস্ট বার্তা সম্পাদনা'
-                      : 'Edit Broadcast Message'
+                      : 'Broadcast Barta Edit Korun'
                     : lang === 'bn'
                       ? 'সব ইউজারকে একসাথে মেসেজ পাঠান'
-                      : 'Broadcast Message to All Users'}
+                      : 'Sob User-ke Ekshathe Message Pathan'}
                 </h1>
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                   {lang === 'bn'
                     ? 'এখানে পাঠানো বার্তা আপনার সাইটের সকল ১০,০০০ বা ১,০০,০০০+ ইউজারের মেসেঞ্জার চ্যাটে একসাথে রিয়েল-টাইমে পৌঁছে যাবে।'
-                    : 'Messages published here are delivered simultaneously in real time to every user connected to your site.'}
+                    : 'Ekhane pathano barta apnar site-er sob user-er chat-e ekshathe pouchhe jabe.'}
                 </p>
               </div>
 
               <form onSubmit={handlePublishBroadcast} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-2">
-                    {lang === 'bn' ? 'বার্তার ধরন' : 'Category'}
+                    {lang === 'bn' ? 'বার্তার ধরন' : 'Bartar Dhoron'}
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {CATEGORY_OPTIONS.map((opt) => (
@@ -2258,7 +4022,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        {lang === 'bn' ? opt.bn : opt.en}
+                        {lang === 'bn' ? opt.bn : opt.banglish}
                       </button>
                     ))}
                   </div>
@@ -2269,7 +4033,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     htmlFor="broadcast-title"
                     className="block text-xs font-semibold text-slate-700 mb-1.5"
                   >
-                    {lang === 'bn' ? 'শিরোনাম (Title)' : 'Title'}
+                    {lang === 'bn' ? 'শিরোনাম (Title)' : 'Shironam (Title)'}
                   </label>
                   <input
                     id="broadcast-title"
@@ -2281,7 +4045,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     placeholder={
                       lang === 'bn'
                         ? 'যেমন: আজকের বিশেষ আপডেট বা জরুরি নোটিশ'
-                        : 'e.g., Important Service Update'
+                        : 'Jemon: Ajker bishesh update ba notice'
                     }
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
                   />
@@ -2293,7 +4057,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       htmlFor="broadcast-body"
                       className="block text-xs font-semibold text-slate-700"
                     >
-                      {lang === 'bn' ? 'মূল মেসেজ' : 'Message Body'}
+                      {lang === 'bn' ? 'মূল মেসেজ' : 'Mul Message'}
                     </label>
                     <span className="text-[11px] text-slate-400 tabular-nums">
                       {bText.length}/{FIELD_LIMITS.MESSAGE_TEXT_MAX}
@@ -2309,7 +4073,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     placeholder={
                       lang === 'bn'
                         ? 'সকল ইউজারকে যা জানাতে চান তা এখানে বিস্তারিত লিখুন...'
-                        : 'Write the announcement you want every user to receive...'
+                        : 'Sokol user-ke ja janate chan ta ekhane likhun...'
                     }
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none resize-y"
                   />
@@ -2333,14 +4097,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       {sendingBroadcast
                         ? lang === 'bn'
                           ? 'পাঠানো হচ্ছে...'
-                          : 'Publishing...'
+                          : 'Pathano hochhe...'
                         : editingBroadcastId
                           ? lang === 'bn'
                             ? 'আপডেট সংরক্ষণ করুন'
-                            : 'Save Changes'
+                            : 'Update Save Korun'
                           : lang === 'bn'
                             ? 'সকল ইউজারকে পাঠান'
-                            : 'Send to All Users'}
+                            : 'Sob User-ke Pathan'}
                     </span>
                   </button>
 
@@ -2354,7 +4118,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       }}
                       className="px-4 py-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
                     >
-                      {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                      {lang === 'bn' ? 'বাতিল' : 'Batil'}
                     </button>
                   )}
                 </div>
@@ -2365,7 +4129,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs flex flex-col">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-sm font-bold text-slate-900">
-                  {lang === 'bn' ? 'পাঠানো ব্রডকাস্ট তালিকা' : 'Sent Broadcasts'}
+                  {lang === 'bn' ? 'পাঠানো ব্রডকাস্ট তালিকা' : 'Pathano Broadcast Talika'}
                 </h2>
                 <span className="text-xs text-slate-500 tabular-nums">{broadcasts.length}</span>
               </div>
@@ -2374,7 +4138,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="py-12 text-center text-xs text-slate-500">
                   {lang === 'bn'
                     ? 'এখনো কোনো ব্রডকাস্ট পাঠানো হয়নি।'
-                    : 'No broadcasts published yet.'}
+                    : 'Ekhono kono broadcast pathano hoyni.'}
                 </div>
               ) : (
                 <div className="space-y-3 overflow-y-auto max-h-[540px] pr-1">
@@ -2417,14 +4181,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               }}
                               className="text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer"
                             >
-                              {lang === 'bn' ? 'মুছে ফেলুন নিশ্চিত?' : 'Confirm Delete'}
+                              {lang === 'bn' ? 'মুছে ফেলুন নিশ্চিত?' : 'Muche felben nishchit?'}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
                               className="text-xs text-slate-500 cursor-pointer"
                             >
-                              {lang === 'bn' ? 'না' : 'No'}
+                              {lang === 'bn' ? 'না' : 'Na'}
                             </button>
                           </div>
                         ) : (
@@ -2434,7 +4198,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>{lang === 'bn' ? 'মুছুন' : 'Delete'}</span>
+                            <span>{lang === 'bn' ? 'মুছুন' : 'Muchun'}</span>
                           </button>
                         )}
                       </div>
@@ -2447,22 +4211,59 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* SECTION 3: ROTATING LINKS & PER-USER LINK REVIEW */}
-      {section === 'links' && (
+      {/* SECTION 5: ADS ANALYTICS, ROTATING LINKS & PER-USER LINK REVIEW */}
+      {section === 'ads' && (
         <div className="flex-1 overflow-y-auto p-4 lg:p-6">
-          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: Link Pool & 5-Message Rule Configuration */}
-            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5 h-fit">
+          <div className="max-w-7xl mx-auto space-y-6">
+            {/* Ads KPI Overview Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+                <p className="text-xs text-slate-500">
+                  {lang === 'bn' ? 'ব্যানার ইম্প্রেশন' : 'Banner Impression'}
+                </p>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
+                  {analyticsSummary.totalBanners}
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+                <p className="text-xs text-slate-500">
+                  {lang === 'bn' ? 'টাইমড পপআপ ভিউ' : 'Timed Popup View'}
+                </p>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
+                  {analyticsSummary.totalPopups}
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+                <p className="text-xs text-slate-500">
+                  {lang === 'bn' ? 'অফার ও লিংক ক্লিক' : 'Offer o Link Click'}
+                </p>
+                <p className="text-2xl font-bold text-blue-700 tabular-nums mt-1">
+                  {analyticsSummary.totalClicks}
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+                <p className="text-xs text-slate-500">
+                  {lang === 'bn' ? 'মোট ৫-মেসেজ সাইকেল' : 'Mot 5-Message Cycle'}
+                </p>
+                <p className="text-2xl font-bold text-rose-700 tabular-nums mt-1">
+                  {analyticsSummary.totalCycles}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left: Link Pool & 5-Message Rule Configuration */}
+              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5 h-fit">
               <div>
                 <h1 className="text-lg font-bold text-slate-900">
                   {lang === 'bn'
                     ? 'লিংক রোটেশন ও ৫-মেসেজ সেটিংস'
-                    : 'Rotating Links & 5-Message Rule'}
+                    : 'Link Rotation o 5-Message Settings'}
                 </h1>
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                   {lang === 'bn'
                     ? 'প্রতি ইউজার ৫টি মেসেজ পাঠানোর পর Send বাটনের জায়গায় স্পষ্টভাবে এই লিংকগুলোর একটি ওপেন করার অপশন দেখাবে এবং প্রতিটি ইউজারের আইডিতে লিংকগুলো রোটেট করে চলবে।'
-                    : 'After every N messages from a user, the composer visibly shows a rotating link button in place of Send and rotates across all links per user ID.'}
+                    : 'Proti user 5ti message pathanor por Send button-er jaygay link open option dekhabey ebong proti ID-te link rotate korbe.'}
                 </p>
               </div>
 
@@ -2472,12 +4273,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <p className="text-xs font-semibold text-slate-800">
                       {lang === 'bn'
                         ? '৫-মেসেজ পরপর লিংক অপশন চালু রাখুন'
-                        : 'Enable Rotating Link Step'}
+                        : '5-Message Porpor Link Option Chalu Rakhun'}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       {lang === 'bn'
                         ? 'চালু থাকলে ইউজাররা নির্দিষ্ট মেসেজ পরপর লিংক ওপেন বাটন দেখতে পাবে।'
-                        : 'Shows the link button in place of Send after the configured message count.'}
+                        : 'Chalu thakle user-ra nirdishto message porpor link open button dekhte pabe.'}
                     </p>
                   </div>
                   <button
@@ -2492,10 +4293,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     {linksEnabledDraft
                       ? lang === 'bn'
                         ? 'চালু (ON)'
-                        : 'ON'
+                        : 'Chalu (ON)'
                       : lang === 'bn'
                         ? 'বন্ধ (OFF)'
-                        : 'OFF'}
+                        : 'Bondho (OFF)'}
                   </button>
                 </div>
 
@@ -2507,7 +4308,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     >
                       {lang === 'bn'
                         ? 'কতটি মেসেজ পর লিংক আসবে'
-                        : 'Messages before link button'}
+                        : 'Koto message por link ashbe'}
                     </label>
                     <input
                       id="links-interval"
@@ -2532,7 +4333,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     >
                       {lang === 'bn'
                         ? 'লিংকে সর্বনিম্ন থাকার সময় (সেকেন্ড)'
-                        : 'Min stay on link (seconds)'}
+                        : 'Link-e thakar somoy (sec)'}
                     </label>
                     <input
                       id="links-min-stay"
@@ -2560,7 +4361,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     >
                       {lang === 'bn'
                         ? 'লিংক তালিকা (প্রতি লাইনে একটি https:// লিংক)'
-                        : 'Rotating Link Pool (one https:// URL per line)'}
+                        : 'Link Talika (proti line-e ekti https:// link)'}
                     </label>
                     <span className="text-[11px] text-slate-500 tabular-nums">
                       {
@@ -2605,10 +4406,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     {savingLinksConfig
                       ? lang === 'bn'
                         ? 'সংরক্ষণ হচ্ছে...'
-                        : 'Saving...'
+                        : 'Save hochhe...'
                       : lang === 'bn'
                         ? 'লিংক সেটিংস সংরক্ষণ করুন'
-                        : 'Save Link Settings'}
+                        : 'Link Settings Save Korun'}
                   </span>
                 </button>
               </form>
@@ -2621,12 +4422,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <h2 className="text-base font-bold text-slate-900">
                     {lang === 'bn'
                       ? 'প্রতিটি ইউজার আইডি রিভিউ ও প্রথম লিংক নির্ধারণ'
-                      : 'Review User IDs & Assign First Link'}
+                      : 'Proti User ID Review o Prothom Link Set'}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {lang === 'bn'
                       ? 'কোন ইউজার আইডিতে কোন লিংকটি প্রথমে যাবে তা এখান থেকে রিভিউ ও পরিবর্তন করুন। বাকিগুলো অটোমেটিক রোটেশনে চলবে।'
-                      : 'Review each user ID and choose which link goes first, or leave on Auto Rotate.'}
+                      : 'Kon user ID-te kon link prothome jabe ta ekhan theke set korun.'}
                   </p>
                 </div>
 
@@ -2639,7 +4440,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     placeholder={
                       lang === 'bn'
                         ? 'নাম, ইমেইল বা User ID খুঁজুন...'
-                        : 'Search name, email or ID...'
+                        : 'Nam, email ba User ID khujun...'
                     }
                     className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
                   />
@@ -2650,7 +4451,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="py-12 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
                   {lang === 'bn'
                     ? 'এখনো কোনো ইউজার আইডি পাওয়া যায়নি। কোনো ইউজার লগইন করলে এখানে দেখা যাবে।'
-                    : 'No client IDs found yet. Once users sign in, they appear here for review.'}
+                    : 'Ekhono kono user ID pawa jayni. Login korle ekhane dekha jabe.'}
                 </div>
               ) : (
                 <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
@@ -2696,14 +4497,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3 text-xs tabular-nums shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums shrink-0">
                             <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-semibold text-slate-800">
                               {countInCycle}/{linksConfig.messagesBeforeLink}{' '}
-                              {lang === 'bn' ? 'মেসেজ' : 'msgs'}
+                              {lang === 'bn' ? 'মেসেজ' : 'msg'}
                             </span>
                             <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 font-medium text-blue-700">
-                              {lang === 'bn' ? `সাইকেল: ${cycles}` : `Cycles: ${cycles}`}
+                              {lang === 'bn' ? `সাইকেল: ${cycles}` : `Cycle: ${cycles}`}
                             </span>
+                            {(() => {
+                              const uAds = analyticsSummary.perUserTotals[t.clientId];
+                              if (!uAds) return null;
+                              return (
+                                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 font-medium text-emerald-700">
+                                  {lang === 'bn'
+                                    ? `পপআপ: ${uAds.popups} · ক্লিক: ${uAds.clicks}`
+                                    : `Popup: ${uAds.popups} · Click: ${uAds.clicks}`}
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -2712,7 +4524,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <span className="block text-[11px] text-slate-500">
                               {lang === 'bn'
                                 ? 'এই আইডিতে পরবর্তী/বর্তমান লিংক:'
-                                : 'Active / Next Link for this ID:'}
+                                : 'Ei ID-te poroborti link:'}
                             </span>
                             {activeNextUrl ? (
                               <a
@@ -2735,7 +4547,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <label className="block text-[11px] text-slate-500 mb-0.5">
                               {lang === 'bn'
                                 ? 'প্রথম লিংক সেট করুন:'
-                                : 'Assign First Link:'}
+                                : 'Prothom Link Set Korun:'}
                             </label>
                             <select
                               disabled={isUpdating}
@@ -2752,7 +4564,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               <option value="">
                                 {lang === 'bn'
                                   ? 'অটো রোটেট (ID অনুযায়ী)'
-                                  : 'Auto Rotate (Per-ID Seed)'}
+                                  : 'Auto Rotate (ID Onujayi)'}
                               </option>
                               {linksConfig.links.map((lnk, idx) => (
                                 <option key={lnk} value={lnk}>
@@ -2776,7 +4588,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               title={
                                 lang === 'bn'
                                   ? 'কাউন্টার ও সাইকেল ০ থেকে রিসেট করুন'
-                                  : 'Reset counter & cycle to 0'
+                                  : 'Counter o cycle 0 theke reset korun'
                               }
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer"
                             >
@@ -2791,11 +4603,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               )}
             </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* SECTION 4: PAGE, AVATAR & AUTO-MESSAGE SETTINGS */}
+      {/* SECTION 6: PAGE, AVATAR & AUTO-MESSAGE SETTINGS */}
       {section === 'settings' && (
         <div className="flex-1 overflow-y-auto p-4 lg:p-6">
           <div className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6">
@@ -2804,12 +4617,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <Avatar src={settingsForm.adminAvatarURL} name={settingsForm.pageName} size="xl" />
                 <div>
                   <h1 className="text-lg font-bold text-slate-900">
-                    {lang === 'bn' ? 'পেজ, ছবি ও অটো-মেসেজ সেটিংস' : 'Page, Avatar & Auto-Reply'}
+                    {lang === 'bn' ? 'পেজ, ছবি ও অটো-মেসেজ সেটিংস' : 'Page, Chobi o Auto-Message'}
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {lang === 'bn'
                       ? 'প্রোফাইল ছবি, নতুন ইউজারের ওয়েলকাম মেসেজ এবং অফলাইন মেসেজ কাস্টমাইজ করুন।'
-                      : 'Customize your profile avatar, instant new-user welcome message, and offline retention reply.'}
+                      : 'Profile chobi, notun user welcome message ebong offline message customize korun.'}
                   </p>
                 </div>
               </div>
@@ -2838,7 +4651,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <span>
                     {lang === 'bn'
                       ? `রোমান্টিক প্রিসেট বদলান (${manualPresetIdx + 1}/${ROMANTIC_TUMPA_PRESETS.length})`
-                      : `Cycle Romantic Preset (${manualPresetIdx + 1}/${ROMANTIC_TUMPA_PRESETS.length})`}
+                      : `Romantic Preset Bodlan (${manualPresetIdx + 1}/${ROMANTIC_TUMPA_PRESETS.length})`}
                   </span>
                 </button>
                 <button
@@ -2847,7 +4660,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl cursor-pointer shrink-0"
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'প্রোফাইল ছবি বদলান' : 'Change Photo'}</span>
+                  <span>{lang === 'bn' ? 'প্রোফাইল ছবি বদলান' : 'Profile Chobi Bodlan'}</span>
                 </button>
               </div>
             </div>
@@ -2859,7 +4672,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <h2 className="text-xs font-bold text-[#2D161E]">
                     {lang === 'bn'
                       ? 'রোমান্টিক মোড ও অটো রোমান্টিক প্রিসেট'
-                      : 'Romantic Mode & Auto-Rotating Romantic Presets'}
+                      : 'Romantic Mode o Auto Romantic Preset'}
                   </h2>
                   <p className="text-[11px] text-[#6D3B4B] mt-0.5">
                     {lang === 'bn'
@@ -2868,11 +4681,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             activeRomanticPresetIndex % ROMANTIC_TUMPA_PRESETS.length
                           ]?.labelBn
                         } (${(activeRomanticPresetIndex % ROMANTIC_TUMPA_PRESETS.length) + 1}/${ROMANTIC_TUMPA_PRESETS.length})`
-                      : `Strictly romantic presets rotate automatically — Active: ${
+                      : `Shudhu romantic preset auto bodlabe — Bortoman: ${
                           ROMANTIC_TUMPA_PRESETS[
                             activeRomanticPresetIndex % ROMANTIC_TUMPA_PRESETS.length
-                          ]?.labelEn
-                        }`}
+                          ]?.labelBn
+                        } (${(activeRomanticPresetIndex % ROMANTIC_TUMPA_PRESETS.length) + 1}/${ROMANTIC_TUMPA_PRESETS.length})`}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2888,10 +4701,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     {romanticMode
                       ? lang === 'bn'
                         ? 'রোমান্টিক মোড: চালু (ON)'
-                        : 'Romantic Mode: ON'
+                        : 'Romantic Mode: Chalu (ON)'
                       : lang === 'bn'
                         ? 'রোমান্টিক মোড: বন্ধ (OFF)'
-                        : 'Romantic Mode: OFF'}
+                        : 'Romantic Mode: Bondho (OFF)'}
                   </button>
                   <button
                     type="button"
@@ -2907,10 +4720,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     {autoRotateRomanticPreset
                       ? lang === 'bn'
                         ? 'অটো প্রিসেট: চালু'
-                        : 'Auto Presets: ON'
+                        : 'Auto Preset: Chalu'
                       : lang === 'bn'
                         ? 'অটো প্রিসেট: বন্ধ'
-                        : 'Auto Presets: OFF'}
+                        : 'Auto Preset: Bondho'}
                   </button>
                 </div>
               </div>
@@ -2919,7 +4732,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <form onSubmit={handleSaveSettings} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {lang === 'bn' ? 'পেজের নাম (Page Name)' : 'Page Name'}
+                  {lang === 'bn' ? 'পেজের নাম (Page Name)' : 'Page-er Nam'}
                 </label>
                 <input
                   type="text"
@@ -2951,7 +4764,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {lang === 'bn' ? 'ভিজিটর পপআপ শিরোনাম' : 'Welcome Popup Title'}
+                  {lang === 'bn' ? 'ভিজিটর পপআপ শিরোনাম' : 'Visitor Popup Shironam'}
                 </label>
                 <input
                   type="text"
@@ -2967,7 +4780,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {lang === 'bn' ? 'ভিজিটর পপআপ বিবরণ' : 'Welcome Popup Subtitle'}
+                  {lang === 'bn' ? 'ভিজিটর পপআপ বিবরণ' : 'Visitor Popup Biboron'}
                 </label>
                 <textarea
                   rows={2}
@@ -2988,7 +4801,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {lang === 'bn'
                     ? 'নতুন ইউজার আসার সাথে সাথে স্বয়ংক্রিয় ওয়েলকাম মেসেজ'
-                    : 'Auto Welcome Message for New Visitors'}
+                    : 'Notun User-der Jonno Auto Welcome Message'}
                 </label>
                 <textarea
                   rows={3}
@@ -3003,7 +4816,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <p className="text-[11px] text-slate-500 mt-1">
                   {lang === 'bn'
                     ? 'যেকোনো নতুন ইউজার সাইটে লগইন করার সাথে সাথেই এই বার্তাটি তাদের চ্যাটে চলে যাবে।'
-                    : 'Automatically delivered into the chat thread as soon as a new user joins.'}
+                    : 'Jekono notun user login korlei sathe sathe ei message chole jabe.'}
                 </p>
               </div>
 
@@ -3011,7 +4824,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {lang === 'bn'
                     ? 'আপনি অফলাইনে থাকলে কাস্টমার ধরে রাখার অটো-রিপ্লাই মেসেজ'
-                    : 'Offline Customer Retention Auto-Reply'}
+                    : 'Offline-e Thakle Auto-Reply Message'}
                 </label>
                 <textarea
                   rows={3}
@@ -3026,7 +4839,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <p className="text-[11px] text-slate-500 mt-1">
                   {lang === 'bn'
                     ? 'আপনি লাইনে না থাকলে (অফলাইন অবস্থায়) কেউ মেসেজ পাঠালে সাথে সাথে এই বার্তাটি গিয়ে কাস্টমারকে ধরে রাখবে।'
-                    : 'Sent automatically when a customer messages while you are offline so they stay engaged.'}
+                    : 'Apni line-e na thakle kew message dile sathe sathe ei barta jabe.'}
                 </p>
               </div>
 
@@ -3035,23 +4848,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <div>
                     <h2 className="text-xs font-bold text-[#050505]">
                       {lang === 'bn'
-                        ? 'AI অটো-চ্যাট রেসপন্ডার (টুম্পা খাতুন)'
-                        : 'Auto-Chat Persona (Tumpa Khatun)'}
+                        ? 'AI অটো-চ্যাট রেসপন্ডার (সব মেয়ের জন্য)'
+                        : 'AI Auto-Chat Responder (Sob Meyer Jonno)'}
                     </h2>
                     <p className="text-[11px] text-[#65676B] mt-0.5">
                       {lang === 'bn'
-                        ? 'অটো-রিপ্লাই সর্বদা সুরক্ষিত ও চালু রাখা আছে — প্রতি মেসেজে ২০ সেকেন্ড পর (১২ সেকেন্ড পর রাইটিং লোগো) মানবিকভাবে উত্তর দেবে।'
-                        : 'Auto-reply is permanently protected ON — replies naturally after 20s (writing indicator starts at 12s).'}
+                        ? 'অটো-রিপ্লাই সর্বদা সুরক্ষিত ও চালু রাখা আছে — প্রতিটি প্রোফাইলে প্রাকৃতিক মানবিক গতিতে উত্তর দেবে।'
+                        : 'Auto-reply sobsomoy chalu ache — proti profile-e manobik bhabe uttor debe.'}
                     </p>
                   </div>
                   <span className="px-3 py-1.5 text-xs font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 shrink-0">
-                    {lang === 'bn' ? 'সুরক্ষিত: সর্বদা চালু (ON)' : 'Protected: Always ON'}
+                    {lang === 'bn' ? 'সুরক্ষিত: সর্বদা চালু (ON)' : 'Surokkhito: Sobsomoy ON'}
                   </span>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-[#050505] mb-1.5">
-                    {lang === 'bn' ? 'কখন উত্তর দেবে' : 'Response Mode'}
+                    {lang === 'bn' ? 'কখন উত্তর দেবে' : 'Kokhon Uttor Debe'}
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {(
@@ -3059,14 +4872,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         {
                           value: 'always',
                           bn: 'সবসময় চালু (সব ক্লায়েন্টে — সুপারিশকৃত)',
-                          en: 'Always Active (Recommended)',
+                          banglish: 'Sobsomoy Chalu (Superishkrito)',
                         },
                         {
                           value: 'offline_only',
                           bn: 'শুধু আপনি অফলাইনে থাকলে',
-                          en: 'Only When Offline',
+                          banglish: 'Shudhu Apni Offline Thakle',
                         },
-                      ] as Array<{ value: AiChatMode; bn: string; en: string }>
+                      ] as Array<{ value: AiChatMode; bn: string; banglish: string }>
                     ).map((opt) => {
                       const activeMode: AiChatMode =
                         settingsForm.aiMode === 'offline_only' ? 'offline_only' : 'always';
@@ -3087,7 +4900,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               : 'bg-white text-[#050505] border-slate-200 hover:bg-slate-50'
                           }`}
                         >
-                          {lang === 'bn' ? opt.bn : opt.en}
+                          {lang === 'bn' ? opt.bn : opt.banglish}
                         </button>
                       );
                     })}
@@ -3098,8 +4911,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-xs font-semibold text-slate-700">
                       {lang === 'bn'
-                        ? 'পারসোনা ও আচরণের নির্দেশনা (টুম্পা খাতুন)'
-                        : 'Persona & Conversation Instructions'}
+                        ? 'মাস্টার AI নির্দেশনা (সব প্রোফাইলের জন্য)'
+                        : 'Master AI Nirdeshona (Sob Profile-er Jonno)'}
                     </label>
                     <button
                       type="button"
@@ -3111,7 +4924,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       }
                       className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
                     >
-                      {lang === 'bn' ? 'ডিফল্ট ফিরিয়ে আনুন' : 'Reset Default'}
+                      {lang === 'bn' ? 'ডিফল্ট ফিরিয়ে আনুন' : 'Default Firiye Anun'}
                     </button>
                   </div>
                   <textarea
@@ -3129,7 +4942,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <p className="text-[11px] text-slate-500 mt-1">
                     {lang === 'bn'
                       ? 'ক্লায়েন্টের কাছে কখনোই AI বা অটো-রিপ্লাই হিসেবে দেখাবে না — একদম আসল মানুষের মতোই চ্যাট দেখাবে।'
-                      : 'Clients never see any AI or bot indicators; replies appear completely human.'}
+                      : 'Client kokhono AI ba auto-reply bujhte parbe na — ashol manush-er moto chat korbe.'}
                   </p>
                 </div>
 
@@ -3146,28 +4959,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         {aiServerStatus === 'ready'
                           ? lang === 'bn'
                             ? 'এই ডোমেইনে AI অটো-রিপ্লাই সার্ভার সক্রিয় আছে।'
-                            : 'AI auto-reply backend is active on this domain.'
+                            : 'Ei domain-e AI auto-reply server active ache.'
                           : aiServerStatus === 'missing_key'
                             ? lang === 'bn'
                               ? 'এই ডোমেইনের সার্ভারে GEMINI_API_KEY সেট করা নেই। হোস্টিংয়ের Environment Variables-এ GEMINI_API_KEY যোগ করে পুনরায় deploy করুন।'
-                              : 'GEMINI_API_KEY is missing in your hosting Environment Variables.'
+                              : 'Hosting Environment Variables-e GEMINI_API_KEY set kora nei. Key add kore deploy korun.'
                             : lang === 'bn'
                               ? 'এই ডোমেইনে AI সার্ভার (/api/ai/chat-reply) পাওয়া যায়নি। নতুন কোড GitHub-এ পুশ করে Cloudflare-এ deploy করুন এবং Variables-এ GEMINI_API_KEY দিন।'
-                              : 'AI backend not found on this domain. Push latest code to GitHub, deploy on Cloudflare, and set GEMINI_API_KEY.'}
+                              : 'Ei domain-e AI server (/api/ai/chat-reply) pawa jayni. Notun code deploy korun ebong GEMINI_API_KEY din.'}
                       </span>
                       <button
                         type="button"
-                        onClick={() => void handleTestLiveAiReply()}
+                        onClick={() => void handleTestLiveAiReply(false)}
                         disabled={testingAiLive}
                         className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-50 shrink-0"
                       >
                         {testingAiLive
                           ? lang === 'bn'
                             ? 'টেস্ট হচ্ছে...'
-                            : 'Testing...'
+                            : 'Test hochhe...'
                           : lang === 'bn'
                             ? 'লাইভ AI টেস্ট করুন'
-                            : 'Test Live AI'}
+                            : 'Live AI Test Korun'}
                       </button>
                     </div>
                     {aiLiveTestResult && (
@@ -3200,15 +5013,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 {savingSettings
                   ? lang === 'bn'
                     ? 'সংরক্ষণ হচ্ছে...'
-                    : 'Saving...'
+                    : 'Save hochhe...'
                   : lang === 'bn'
                     ? 'পরিবর্তন সংরক্ষণ করুন'
-                    : 'Save Settings'}
+                    : 'Poriborton Save Korun'}
               </button>
             </form>
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       <ProfilePhotoModal
         isOpen={photoModalOpen}

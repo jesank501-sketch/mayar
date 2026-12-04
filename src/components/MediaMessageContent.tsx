@@ -23,9 +23,9 @@ function formatQuotedPreview(message: ChatMessage, lang: Language): string {
   const clean = (message.replyToText ?? '').trim();
   if (clean) return clean;
   const rType = message.replyToMessageType;
-  if (rType === 'image') return lang === 'bn' ? '📷 ছবি' : '📷 Photo';
+  if (rType === 'image') return lang === 'bn' ? '📷 ছবি' : '📷 Chobi';
   if (rType === 'video') return lang === 'bn' ? '🎬 ভিডিও' : '🎬 Video';
-  if (rType === 'audio') return lang === 'bn' ? '🎤 ভয়েস মেসেজ' : '🎤 Voice note';
+  if (rType === 'audio') return lang === 'bn' ? '🎤 ভয়েস মেসেজ' : '🎤 Voice message';
   return lang === 'bn' ? 'মেসেজ' : 'Message';
 }
 
@@ -243,7 +243,7 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <ImageOff className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              {lang === 'bn' ? 'ছবি লোড হয়নি' : 'Image failed to load'}
+              {lang === 'bn' ? 'ছবি লোড হয়নি' : 'Chobi load hoyni'}
             </span>
           </span>
           <button
@@ -260,7 +260,7 @@ export const MediaMessageContent: React.FC<MediaMessageContentProps> = ({
             }`}
           >
             <RefreshCw className="w-3 h-3" />
-            <span>{lang === 'bn' ? 'আবার দেখুন' : 'Retry'}</span>
+            <span>{lang === 'bn' ? 'আবার দেখুন' : 'Abar dekhun'}</span>
           </button>
         </div>
       )}

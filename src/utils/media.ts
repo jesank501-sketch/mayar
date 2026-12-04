@@ -14,7 +14,7 @@ import {
 import { db } from '../firebase';
 
 const SAFE_AVATAR_REGEX =
-  /^(https:\/\/.*|\/src\/assets\/.*|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/;
+  /^(https:\/\/.*|\/src\/assets\/.*|\/assets\/.*|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/;
 
 const SAFE_MEDIA_REGEX =
   /^(https:\/\/.*|\/api\/media\/[a-zA-Z0-9_\-]+\/[a-zA-Z0-9_\-]+\.(mp4|webm|mov|mp3|wav|ogg|m4a|jpg|jpeg|png|webp|gif|aac|amr|3gp)|\/fs-media\/[a-zA-Z0-9_\-]+\/[a-zA-Z0-9_\-]+|data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+|data:audio\/(webm|mp4|mpeg|mp3|ogg|wav|x-wav|aac|x-m4a|3gpp);base64,[A-Za-z0-9+/=]+|data:video\/(mp4|webm|quicktime|3gpp);base64,[A-Za-z0-9+/=]+)$/;

@@ -46,7 +46,7 @@ export const ProfilePhotoModal: React.FC<ProfilePhotoModalProps> = ({
           ? err.message
           : lang === 'bn'
             ? 'ছবিটি প্রসেস করা যায়নি।'
-            : 'Could not process image.',
+            : 'Chobi-ti process kora jayni.',
       );
     }
   };
@@ -58,7 +58,7 @@ export const ProfilePhotoModal: React.FC<ProfilePhotoModalProps> = ({
       setError(
         lang === 'bn'
           ? 'সঠিক https:// ইমেজ লিংক দিন।'
-          : 'Please enter a valid https:// image URL.',
+          : 'Sothik https:// chobir link din.',
       );
       return;
     }
@@ -77,7 +77,7 @@ export const ProfilePhotoModal: React.FC<ProfilePhotoModalProps> = ({
       setError(
         lang === 'bn'
           ? 'প্রোফাইল ছবি সেভ করা যায়নি।'
-          : 'Failed to save profile photo.',
+          : 'Profile chobi save kora jayni.',
       );
     } finally {
       setSaving(false);
@@ -93,7 +93,7 @@ export const ProfilePhotoModal: React.FC<ProfilePhotoModalProps> = ({
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-900">
-            {lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন করুন' : 'Change Profile Picture'}
+            {lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন করুন' : 'Profile chobi poriborton korun'}
           </h2>
           <button
             type="button"
@@ -121,14 +121,14 @@ export const ProfilePhotoModal: React.FC<ProfilePhotoModalProps> = ({
             >
               <Upload className="w-3.5 h-3.5" />
               <span>
-                {lang === 'bn' ? 'ডিভাইস থেকে ছবি আপলোড করুন' : 'Upload Photo from Device'}
+                {lang === 'bn' ? 'ডিভাইস থেকে ছবি আপলোড করুন' : 'Device theke chobi upload korun'}
               </span>
             </button>
           </div>
 
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-slate-600">
-              {lang === 'bn' ? 'অথবা ছবির HTTPS লিংক দিন' : 'Or paste an HTTPS image URL'}
+              {lang === 'bn' ? 'অথবা ছবির HTTPS লিংক দিন' : 'Athoba chobir HTTPS link din'}
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -160,7 +160,7 @@ export const ProfilePhotoModal: React.FC<ProfilePhotoModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
             >
-              {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+              {lang === 'bn' ? 'বাতিল' : 'Batil'}
             </button>
             <button
               type="button"
@@ -173,10 +173,10 @@ export const ProfilePhotoModal: React.FC<ProfilePhotoModalProps> = ({
                 {saving
                   ? lang === 'bn'
                     ? 'সেভ হচ্ছে...'
-                    : 'Saving...'
+                    : 'Save hochhe...'
                   : lang === 'bn'
                     ? 'ছবি সেভ করুন'
-                    : 'Save Photo'}
+                    : 'Chobi Save Korun'}
               </span>
             </button>
           </div>

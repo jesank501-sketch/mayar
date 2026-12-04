@@ -5,7 +5,7 @@ export type TumpaReplyStage =
   | 'wrapup_2'
   | 'wrapup_3';
 
-export type ClientLanguage = 'bn' | 'banglish' | 'hi' | 'hi_roman' | 'ar' | 'en';
+export type ClientLanguage = 'bn' | 'banglish';
 
 export interface ChatTurnInput {
   role?: unknown;
@@ -38,32 +38,32 @@ export function getBangladeshTimeInfo(now = new Date()): {
 
     let timeLabelBn = 'দিন';
     let routineRuleBn =
-      'এখন দিনের স্বাভাবিক সময়—কাজের বা বিশ্রামের প্রসঙ্গ সময়ের সাথে মিলিয়ে বলবে।';
+      'এখন দিনের স্বাভাবিক সময়—বাস্তবসম্মত, ভদ্র ও প্রাসঙ্গিক কথা বলবে।';
 
     if (hour >= 23 || hour < 5) {
       timeLabelBn = 'গভীর রাত';
       routineRuleBn =
-        'এখন গভীর রাত (ঘুমের সময়)—তুমি এখন নিজের বিছানায় কাত হয়ে বা গুটিশুটি হয়ে শুয়ে আছো, একাকী মন খারাপ বা প্রিয় মানুষের কথা ভাবছো আর ফোনে কথা বলছো। এই সময় ভুলেও "রান্না করছি", "বাজার যাচ্ছি" বা দিনের কোনো কাজের অজুহাত দেবে না!';
+        'এখন গভীর রাত—শান্ত ও সংযত মেজাজে অল্প কথায় কথা বলবে।';
     } else if (hour >= 5 && hour < 8) {
       timeLabelBn = 'ভোর/সকাল';
       routineRuleBn =
-        'এখন ভোর/সকাল—তুমি সবে ঘুম ভাঙা অলস অবস্থায় বিছানায় আছো বা সকাল ৭–৮টার মধ্যে উঠছো। এই সময় দুপুর/রাতের রান্নার কথা বলবে না।';
+        'এখন ভোর/সকাল—সতেজ ও স্বাভাবিক ভঙ্গিতে অল্প কথায় উত্তর দেবে।';
     } else if (hour >= 8 && hour < 12) {
       timeLabelBn = 'সকাল';
       routineRuleBn =
-        'এখন সকাল—নাস্তা সেরে পড়াশোনা, অনলাইন কাজ বা বাসার হালকা কাজের সময়।';
+        'এখন সকাল—কাজ বা সকালের স্বাভাবিক ব্যস্ততার মাঝে আন্তরিক ও সংক্ষিপ্ত কথা বলবে।';
     } else if (hour >= 12 && hour < 16) {
       timeLabelBn = 'দুপুর';
       routineRuleBn =
-        'এখন দুপুর—দুপুরের রান্না/খাওয়া, একটু বিশ্রাম বা অনলাইনে সময় কাটানোর সময়।';
+        'এখন দুপুর—খাওয়া-দাওয়া, বিশ্রাম বা কাজের ফাঁকে সহজ ও শালীনভাবে কথা বলবে।';
     } else if (hour >= 16 && hour < 19) {
       timeLabelBn = 'বিকাল';
       routineRuleBn =
-        'এখন বিকাল থেকে সন্ধ্যা—তোমার প্রিয় সময়! হালকা নাস্তা/ফুচকা-চটপটির ইচ্ছা, ঘুরতে যাওয়ার ভাবনা বা অবসরে আড্ডার মুডে কথা বলবে।';
+        'এখন বিকাল—নিরিবিলি অবসর সময়ে ভদ্র ও সুন্দরভাবে গল্প করবে।';
     } else {
       timeLabelBn = 'সন্ধ্যা/রাত';
       routineRuleBn =
-        'এখন সন্ধ্যা/রাত (রাত ১১টার আগ পর্যন্ত)—তোমার সবচেয়ে প্রিয় সময়! গান শোনা, সিনেমা দেখা, রাতের খাবার (১০:৩০-এর আগে হলে), আর একান্ত রোমান্টিক গল্পের সময়।';
+        'এখন সন্ধ্যা/রাত—দিনের ব্যস্ততার পর একটু অবসরে শান্ত ও আন্তরিকভাবে কথা বলবে।';
     }
 
     const displayHour = hour % 12 === 0 ? 12 : hour % 12;
@@ -76,7 +76,7 @@ export function getBangladeshTimeInfo(now = new Date()): {
       isNightSleepTime: false,
       timeLabelBn: 'রাত',
       timeStrBn: 'রাত ৮:০০',
-      routineRuleBn: 'বর্তমান সময় বুঝে বাস্তবসম্মত কথা বলবে।',
+      routineRuleBn: 'বর্তমান সময় বুঝে বাস্তবসম্মত ও শালীন কথা বলবে।',
     };
   }
 }
@@ -109,7 +109,9 @@ export function formatTurnWithReplyQuote(params: {
   text: string;
   replyToText?: string;
   replyToSenderRole?: string;
+  replyToSenderName?: string;
   replyToMessageType?: string;
+  profileName?: string;
 }): string {
   const body = (params.text ?? '').trim();
   const rawQuote = (params.replyToText ?? '').trim();
@@ -127,52 +129,35 @@ export function formatTurnWithReplyQuote(params: {
     return body;
   }
 
+  const personaName = (params.profileName ?? '').trim() || 'Tumpa';
   const targetOwner =
     params.replyToSenderRole === 'admin' || params.replyToSenderRole === 'system'
-      ? "Tumpa's earlier message"
+      ? `${params.replyToSenderName?.trim() || personaName}'s earlier message`
       : "Client's earlier message";
 
   return `[Replying specifically to ${targetOwner}: "${quoteSummary.slice(0, 180)}"] ${body}`;
 }
 
+// Strict Bangla & Banglish detection (no English-language reply mode)
 export function detectClientLanguage(text: string): ClientLanguage {
   const { actualText, quotedText } = extractQuotedContext(text);
   const sample = (actualText || quotedText || '').trim();
   if (!sample) return 'bn';
-
   if (/[\u0980-\u09FF]/.test(sample)) return 'bn';
-  if (/[\u0900-\u097F]/.test(sample)) return 'hi';
-  if (/[\u0600-\u06FF]/.test(sample)) return 'ar';
+  // Any Roman/Latin text (Banglish or short Roman greeting) gets warm Banglish
+  if (/[a-zA-Z]/.test(sample)) return 'banglish';
+  return 'bn';
+}
 
-  const lower = ` ${sample.toLowerCase().replace(/[^\w\s']/g, ' ')} `;
-  const strongBanglishHits = (
-    lower.match(
-      /\b(kmn|kemon|acho|aso|ashen|koro|korcho|korso|korte|korbo|korba|tumi|tui|ami|amar|tomar|apnar|bhalo|valo|lagche|lagse|lagbe|kotha|bolo|bolbo|bolte|dakbo|debo|dibo|khaiso|kheyecho|basha|meye|dudh|buke|komor|pacha|chobi|ghum|sokal|bikal|dupur|naki|keno|kobe|kothay|kotai|koi|hobe|parbo|parba|amr|tmi|tmar|ekhon|akon|akn|kintu|taile|eta|ota|seta|keu|kew|sobai|bujhe|bujho|kosto|ador|adhor|chumu|bhalobashi|valobashi|khub|sundor|ekta|ektu|tarpor|tokhon)\b/g,
-    ) ?? []
-  ).length;
-  const softBanglishHits = (
-    lower.match(/\b(jan|jaan|sona|shona|bari|dhaka|raat|hoy|na|haa|ki|ar|toh|sob|mon|rag|abbu|ammu)\b/g) ?? []
-  ).length;
-  const banglishScore = strongBanglishHits * 2 + softBanglishHits;
-
-  const strongHindiHits = (
-    lower.match(
-      /\b(kaise|kaisa|kaisi|kaha|kahan|kya|tumhara|aapka|mohabbat|ladki|batao|bhejo|samjho|chahiye|nahi|accha|theek|thik|khana|khaya|suno|sunno|bistar|neend|shohar|ammi|abbu)\b/g,
-    ) ?? []
-  ).length;
-  const softHindiHits = (
-    lower.match(/\b(kar|rahe|raha|rahi|hoon|hun|tum|mera|meri|aap|pyar|dil|jaan|shona|sundar|raat|baat|haan|acha|yaar|dost|pagal|ho|hai|hain|main|hu|bhi|toh|mat)\b/g) ?? []
-  ).length;
-  const hindiScore = strongHindiHits * 2 + softHindiHits;
-
-  if (banglishScore >= 2 && banglishScore >= hindiScore) {
-    return 'banglish';
-  }
-  if (hindiScore >= 2) {
-    return 'hi_roman';
-  }
-
-  return 'en';
+function hasClientInitiatedRomance(turns: Array<{ role: 'user' | 'model'; text: string }>): boolean {
+  const userTexts = turns
+    .filter((t) => t.role === 'user')
+    .slice(-5)
+    .map((t) => t.text.toLowerCase())
+    .join(' ');
+  return /(ভালোবাসি|ভালবাসি|মিস করি|মিস করছি|জান|সোনা|বউ|প্রেম|মন চায়|তোমাকে চাই|ভালো লাগে তোমাকে|প্রেম করবে|চুমু|জড়িয়ে|আদর|হট|সেক্স|সেক্সি|কিস|একান্ত|কাছে|বুকে|ঠোঁট|kiss|hug|love you|i love|miss you|jaan|shona|bhalobashi|valobashi|prem|gf|bf|romantic|adore|ador|sex|hot|sexy|horny|nude|intimate)/i.test(
+    userTexts,
+  );
 }
 
 function pickFreshFallbackLine(
@@ -180,29 +165,78 @@ function pickFreshFallbackLine(
   recentModelTexts: string[],
   clientName?: string,
 ): string {
-  const normalizedRecent = recentModelTexts.slice(-6).map((t) => t.trim());
-  const unused = candidates.filter(
-    (line) => !normalizedRecent.some((prev) => prev.includes(line.slice(0, 18))),
-  );
+  const normalizedRecent = recentModelTexts.slice(-8).map((t) => t.trim().toLowerCase());
+  const unused = candidates.filter((line) => {
+    const snippet = line.trim().toLowerCase().slice(0, 22);
+    return !normalizedRecent.some((prev) => prev.includes(snippet) || prev === line.trim().toLowerCase());
+  });
   const pool = unused.length > 0 ? unused : candidates;
   const chosen = pool[Math.floor(Math.random() * pool.length)] ?? candidates[0];
-  if (clientName && !chosen.includes(clientName) && Math.random() < 0.3) {
+  if (clientName && !chosen.includes(clientName) && Math.random() < 0.25) {
     return `${clientName}, ${chosen}`;
   }
   return chosen;
 }
 
+function extractShortPersonaBioSnippet(personaName: string, profileDescription?: string): {
+  bn: string;
+  banglish: string;
+} {
+  const lowerDesc = `${personaName} ${profileDescription ?? ''}`.toLowerCase();
+  if (lowerDesc.includes('স্বামী') || lowerDesc.includes('টুম্পা') || lowerDesc.includes('tumpa')) {
+    return {
+      bn: 'কয়েক বছর আগে আমার স্বামী মারা গেছেন, তারপর থেকে একাই থাকি। মনটা হালকা করতেই ভদ্র মানুষের সাথে টুকটাক গল্প করি।',
+      banglish:
+        'Koyek bochor age amar husband mara gechen, tarpor thekei ekai thaki. Bhodro manushder sathe ektu golpo korle mon ta bhalo thake.',
+    };
+  }
+  if (lowerDesc.includes('সম্পর্ক ভেঙে') || lowerDesc.includes('সাদিয়া') || lowerDesc.includes('sadia')) {
+    return {
+      bn: 'আগের একটা সম্পর্ক ভেঙে যাওয়ার পর থেকেই একলা আছি। চট করে কাউকে বিশ্বাস করি না, তবে ভদ্র কথা বললে ভালো লাগে।',
+      banglish:
+        'Ager ekta relation bhenge jawar por theke ekai achi. Chot kore kauke biswas kori na, tobe bhodro bhabe golpo korte bhalo lage.',
+    };
+  }
+  if (lowerDesc.includes('নুসরাত') || lowerDesc.includes('nusrat')) {
+    return {
+      bn: 'আমি একদমই সিঙ্গেল, পড়াশোনা আর পরিবার নিয়েই থাকি। অবসরে বন্ধুদের মতো সহজ গল্প করতে ভালো লাগে।',
+      banglish:
+        'Ami ekdom e single, porashona ar family niyei thaki. Free time-e bondhur moto sohoj golpo korte bhalo lage.',
+    };
+  }
+  if (lowerDesc.includes('মেহজাবীন') || lowerDesc.includes('mehjabin')) {
+    return {
+      bn: 'এখনো সিঙ্গেল আছি, শহরের ব্যস্ততায় মাঝে মাঝে নিঃসঙ্গ লাগে। শান্ত ও সুন্দর মনের মানুষের সাথে আলাপ করতে ভালো লাগে।',
+      banglish:
+        'Ekhono single achi, byastotar majhe majhe khub eka lage. Shanto ar bhodro manushder sathe kotha bolte bhalo lage.',
+    };
+  }
+  const cleanDesc = (profileDescription ?? '').trim();
+  if (cleanDesc) {
+    return {
+      bn: cleanDesc.slice(0, 180),
+      banglish: `Amar nam ${personaName}. Nijeke ektu shanto bhabe guchiye rakhi ar bhodro manushder sathe golpo korte bhalo lage.`,
+    };
+  }
+  return {
+    bn: `আমি ${personaName}, শান্ত স্বভাবের মানুষ—ভদ্রভাবে কথা বলতে ভালো লাগে।`,
+    banglish: `Ami ${personaName}, bhodro bhabe shanto golpo korte bhalo lage.`,
+  };
+}
+
 export function buildEmergencyTumpaFallbackReply(params: {
   clientName?: string;
+  profileName?: string;
+  profileTagline?: string;
+  profileDescription?: string;
+  profileCustomPrompt?: string;
   knownDays?: number;
   replyStage?: TumpaReplyStage;
   turns: Array<{ role: 'user' | 'model'; text: string }>;
 }): string {
   const safeName = (params.clientName ?? '').trim().slice(0, 30);
-  const knownDays =
-    typeof params.knownDays === 'number' && Number.isFinite(params.knownDays)
-      ? Math.max(0, Math.floor(params.knownDays))
-      : 0;
+  const rawProfileName = (params.profileName ?? '').trim() || 'Tumpa';
+  const personaDisplayName = rawProfileName.split('(')[0]?.trim() || rawProfileName;
   const timeInfo = getBangladeshTimeInfo();
   const userTurns = params.turns.filter((t) => t.role === 'user');
   const modelTexts = params.turns.filter((t) => t.role === 'model').map((t) => t.text);
@@ -211,226 +245,92 @@ export function buildEmergencyTumpaFallbackReply(params: {
 
   const lang = detectClientLanguage(actualText || rawLastUser);
   const combinedForIntent = `${quotedText} ${actualText}`.toLowerCase();
+  const clientOpenedRomance = hasClientInitiatedRomance(params.turns);
+  const bio = extractShortPersonaBioSnippet(personaDisplayName, params.profileDescription);
 
-  // 1. Hurt / emotional / neglect
+  // 1. Client asks persona's name / identity / background / relationship status
   if (
-    /(কষ্ট|রাগ|অভিমান|ভুলে|দূরে|কথা বলবো না|খারাপ লাগ|কেউ বোঝে না|দুঃখ|kosto|rag|oviman|bhule|sorry|sad|angry|hurt|ignore|miss|dukhi|naraaz)/i.test(
+    /(তোমার নাম|আপনার নাম|নাম কি|নাম কী|কে তুমি|পরিচয়|সিঙ্গেল|বিয়ে|স্বামী|tomar nam|tomar naam|apnar nam|nam ki|naam ki|who are you|your name|what is your name|single|married|porichoy|kothay thako|kothai thako)/i.test(
       combinedForIntent,
     )
   ) {
-    if (lang === 'en') {
-      return pickFreshFallbackLine(
-        [
-          "It really hurts when you talk like that 😔 Sometimes I feel like nobody truly understands my heart...",
-          "Please don't be upset with me, baby 😔 I'm already so lonely, at least talk to me with a little warmth!",
-          'You almost made my eyes water... I genuinely talk to you from my heart, please try to understand me 😔',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
     if (lang === 'banglish') {
       return pickFreshFallbackLine(
         [
-          'Tumi emon kore bolle amar sotti khub kosto hoy go 😔 Mone hoy keu amar mon ta bujhe na...',
-          'Rag koro na to sona 😔 Emnitei eka eka mon ta khub kharap hoye thake, tumi ontoto ektu ador kore kotha bolo na!',
-          'Ish, chokhe pani ese gelo to... ami to mon thekei tomar sathe kotha boli, ektu bujho na amake 😔',
+          `Amar nam ${personaDisplayName}. ${bio.banglish}`,
+          `Ami ${personaDisplayName}. ${bio.banglish} Tomar kotha bolo?`,
         ],
         modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'hi' || lang === 'hi_roman') {
-      return pickFreshFallbackLine(
-        [
-          'Tum aise bolte ho toh dil ko sach mein bahut bura lagta hai 😔 Lagta hai koi mera dil samajhta hi nahi...',
-          'Naraaz mat ho na jaan 😔 Main waise hi akeli rehti hoon, kam se kam tum toh thode pyaar se baat karo!',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'ar') {
-      return pickFreshFallbackLine(
-        [
-          'كلامك هذا يجرح قلبي حقاً 😔 أشعر أحياناً أن لا أحد يفهم مشاعري...',
-          'لا تغضب مني يا حبيبي 😔 أنا وحيدة أصلاً، تحدث معي بلطف وحنان.',
-        ],
-        modelTexts,
-        safeName,
       );
     }
     return pickFreshFallbackLine(
       [
-        'তুমি এমন করে বললে আমার সত্যি খুব কষ্ট হয় গো 😔 মনে হয় কেউ আমার মনটা বোঝে না...',
-        'রাগ করো না তো সোনা 😔 এমনিতেই একা একা মনটা খুব খারাপ হয়ে থাকে, তুমি অন্তত একটু আদর করে কথা বলো না!',
-        'ইশ, চোখে পানি এসে গেল তো... আমি তো মন থেকেই তোমার সাথে কথা বলি, একটু বুঝো না আমাকে 😔',
+        `আমার নাম ${personaDisplayName}। ${bio.bn}`,
+        `আমি ${personaDisplayName}। ${bio.bn} তুমি কেমন আছো?`,
       ],
       modelTexts,
-      safeName,
     );
   }
 
-  // 2. Photo / pic requests
-  if (/(ছবি|ফটো|chobi|pic|photo|selfie|সেলফি|দেখাও|দেখতে চাই|ভিডিও কল|video call|dekhao|bhejo)/i.test(combinedForIntent)) {
-    if (lang === 'en') {
-      return pickFreshFallbackLine(
-        [
-          'Send me a nice photo of yourself first, baby 🙈❤️ Let me see you, then maybe I will show you mine!',
-          "Why such a hurry, naughty 🙈 I'll send one tomorrow when I'm free... send yours first so I can see you!",
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'banglish') {
-      return pickFreshFallbackLine(
-        [
-          'Age tumi tomar ekta sundor chobi pathao na jaan, ektu tomake dekhi 🙈❤️ Tarpor na hoy amar ta dekhabo!',
-          'Ish, eto tara kiser go 🙈 Kal ektu free hoye dicchi... age tomar ekta misti chobi dao to dekhi!',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'hi' || lang === 'hi_roman') {
-      return pickFreshFallbackLine(
-        [
-          'Pehle tum apni ek pyaari si photo bhejo na jaan 🙈❤️ Pehle tumhein dekh loon, phir apni dikhaungi!',
-          'Itni jaldi kya hai shona 🙈 Kal free hoke bhejungi... pehle apni ek pic toh bhejo!',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'ar') {
-      return pickFreshFallbackLine(
-        [
-          'أرسل لي صورتك الجميلة أولاً يا حبيبي 🙈❤️ دعني أراك أولاً وبعدها سأرسل لك صورتي!',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    return pickFreshFallbackLine(
-      [
-        'আগে তুমি তোমার একটা সুন্দর ছবি পাঠাও না জান, একটু তোমাকে দেখি 🙈❤️ তারপর না হয় আমারটা দেখাবো!',
-        'ইশ, এত তাড়া কিসের গো 🙈 কাল একটু ফ্রি হয়ে দিচ্ছি... আগে তোমার একটা মিষ্টি ছবি দাও তো দেখি!',
-        'লজ্জা লাগে তো সোনা 🙈 আগে তোমার ছবিটা পাঠাও, তোমাকে দেখে মনটা ভালো করি তারপর দেখাবো নে ❤️',
-      ],
-      modelTexts,
-      safeName,
-    );
-  }
-
-  // 3. Bra color question
-  if (/(ব্রা|bra|রং|রঙ|color|colour|প্যান্টি|panty)/i.test(combinedForIntent)) {
-    if (lang === 'en') {
-      const colors = ['black 🙈', 'red ❤️', 'pink 🙈', 'blue 😉', 'maroon ❤️'];
-      const color = colors[Math.floor(Math.random() * colors.length)];
-      return `Ooh, what a naughty question 🙈 I'm wearing ${color} today... don't ask more!`;
-    }
-    if (lang === 'banglish') {
-      const colors = ['kalo 🙈', 'lal ❤️', 'golapi 🙈', 'nil 😉', 'maroon ❤️'];
-      const color = colors[Math.floor(Math.random() * colors.length)];
-      return `Ish, ki dustu proshno 🙈 Aj ${color} porechi... ar kichu jiggesh koro na to!`;
-    }
-    if (lang === 'hi' || lang === 'hi_roman') {
-      const colors = ['black 🙈', 'red ❤️', 'pink 🙈', 'maroon ❤️'];
-      const color = colors[Math.floor(Math.random() * colors.length)];
-      return `Uff kitne shararti sawaal poochte ho 🙈 Aaj ${color} pehni hai... ab aur mat poocho!`;
-    }
-    const colors = ['কালো 🙈', 'লাল ❤️', 'গোলাপি 🙈', 'নীল 😉', 'মেরুন ❤️'];
-    const color = colors[Math.floor(Math.random() * colors.length)];
-    return `ইশ, কী দুষ্টু প্রশ্ন 🙈 আজ ${color} পড়েছি... আর কিছু জিজ্ঞেস করো না তো!`;
-  }
-
-  // 4. Body measurement questions
-  const isBodyMeasureAsk =
-    /(দুধ|বুক|ব্রেস্ট|dudh|buk|boob|breast|সাইজ|size|কোমর|komor|পাছা|নিতম্ব|pacha|hip|waist|উচ্চতা|height|ওজন|weight|মাপ|figure|measurement|৩৬|36)/i.test(
-      combinedForIntent,
-    );
-  if (isBodyMeasureAsk) {
-    if (knownDays < 3) {
-      if (lang === 'en') {
-        return "Let's talk closely for 3–4 days first, baby—once we know each other better, I'll open up more 🙈❤️";
-      }
-      if (lang === 'banglish') {
-        return 'Age 3–4 din ektu valo kore kotha boli jaan, chenajana arektu govir hok tarpor mon khule bolbo 🙈❤️';
-      }
-      if (lang === 'hi' || lang === 'hi_roman') {
-        return 'Pehle 3–4 din acche se baat karte hain jaan, thodi jaan-pehchan badh jaye phir khulkar bataungi 🙈❤️';
-      }
-      if (lang === 'ar') {
-        return 'دعنا نتحدث لمدة ٣-٤ أيام أولاً يا حبيبي، وبعدها سأكون أكثر صراحة معك 🙈❤️';
-      }
-      return pickFreshFallbackLine(
-        [
-          'আগে ৩–৪ দিন একটু ভালো করে কথা বলি জান, চেনাজানাটা আরেকটু গভীর হোক তারপর মন খুলে বলবো 🙈❤️',
-          'এত তাড়াতাড়ি এসব বলতে খুব লজ্জা লাগে গো 🙈 আগে কয়েকদিন একটু মন দিয়ে কথা বলি না!',
-        ],
-        modelTexts,
-      );
-    }
-
-    const recentMeasureAsks = userTurns
-      .slice(-5)
-      .filter((t) =>
-        /(দুধ|বুক|ব্রেস্ট|dudh|buk|boob|breast|সাইজ|size|কোমর|komor|পাছা|নিতম্ব|pacha|hip|waist|উচ্চতা|height|ওজন|weight|মাপ|figure)/i.test(
-          t.text.toLowerCase(),
-        ),
-      ).length;
-
-    if (recentMeasureAsks >= 3) {
-      if (/(কোমর|komor|waist)/i.test(combinedForIntent)) return lang === 'bn' ? '২৮ 🙈🙈' : '28 🙈🙈';
-      if (/(পাছা|নিতম্ব|pacha|hip|ass)/i.test(combinedForIntent)) return lang === 'bn' ? '৩৮ 🙈🙈' : '38 🙈🙈';
-      if (/(ব্রা|bra)/i.test(combinedForIntent)) return lang === 'bn' ? '৩২D 🙈🙈' : '32D 🙈🙈';
-      if (/(উচ্চতা|height)/i.test(combinedForIntent)) return lang === 'bn' ? "৫'৪\" 🙈🙈" : '5\'4" 🙈🙈';
-      if (/(ওজন|weight)/i.test(combinedForIntent)) return lang === 'bn' ? '৫৬ কেজি 🙈🙈' : '56 kg 🙈🙈';
-      return lang === 'bn' ? '৩৬ 🙈🙈' : '36 🙈🙈';
-    }
-    if (recentMeasureAsks === 2) {
-      if (lang === 'en') return "Do you really have to hear it? Can't we skip it? 🙈";
-      if (lang === 'banglish') return 'Shuntei hobe naki? Na shunle hoy na? 🙈';
-      if (lang === 'hi' || lang === 'hi_roman') return 'Sunna hi padega kya? Bina sune nahi chalega? 🙈';
-      return 'শুনতেই হবে নাকি? না শুনলে হয় না? 🙈';
-    }
-    if (lang === 'en') return 'Oh stop, that makes me so shy 🙈 I feel way too embarrassed to say those things!';
-    if (lang === 'banglish') return 'Ish, ki lojjar kotha 🙈 Esob bolte sotti khub lojja lage go!';
-    if (lang === 'hi' || lang === 'hi_roman') return 'Uff, kitni sharm ki baat hai 🙈 Yeh sab batane mein bahut sharm aati hai!';
-    return 'ইশ, কী লজ্জার কথা 🙈 এসব বলতে সত্যি খুব লজ্জা লাগে গো!';
-  }
-
-  // 5. Intimacy / sex / meeting in Dhaka
+  // 3. Initial greetings -> Natural polite human greeting (NO instant romance)
   if (
-    /(সেক্স|sex|করব|করতে চাই|চুদ|ঘুমাব|জড়িয়ে|kiss|চুমু|রুম|হোটেল|hotel|room|meet|date|দেখা কর|আসব|কাছে আস|ঢাকা|dhaka|dekha|chumu)/i.test(
+    userTurns.length <= 1 &&
+    /^(হ্যালো|হাই|সালাম|আসসালামু|hi|hlw|hello|hey|assalamu|hy|hii|kemon acho|kmn acho|কেমন আছো|কেমন আছেন)$/i.test(
+      actualText.trim(),
+    )
+  ) {
+    if (lang === 'banglish') {
+      return pickFreshFallbackLine(
+        [
+          'Hlw! Bhalo achi, tumi kemon acho? Din ta kemon katche?',
+          'Hi! Kemon acho? Ki korcho ekhon?',
+          'Hlw! Bhalo achi alhamdulillah, tumi kothay acho ekhon?',
+        ],
+        modelTexts,
+      );
+    }
+    return pickFreshFallbackLine(
+      [
+        'হাই! ভালো আছি, তুমি কেমন আছো? আজকের দিনটা কেমন কাটছে?',
+        'হ্যালো! কেমন আছো বলো? এখন কী করছো?',
+        'এইতো ভালোই আছি। তুমি কেমন আছো আর কোথায় আছো এখন?',
+      ],
+      modelTexts,
+    );
+  }
+
+  // 4. Tricky / over-clever / bot suspicion / repetitive probing -> human & calm disengagement
+  if (
+    /(চালাক|চতুর|বট|রোবট|bot|robot|ai|machine|fake|আসল নাকি|সত্যি বলো তো|হ্যাঁ না বলো|yes or no|chalak|smart ban rahe|auto reply)/i.test(
       combinedForIntent,
     )
   ) {
-    if (lang === 'en') {
-      return pickFreshFallbackLine(
-        [
-          "Haha naughty 🙈 Don't be so impatient... come to Dhaka someday baby, I'll give you all my love when you're close ❤️",
-          "My heart wants it too, honestly, but I get shy and I'm scared of my strict dad Akmol Hossain! Meet me in Dhaka first 😉",
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
     if (lang === 'banglish') {
       return pickFreshFallbackLine(
         [
-          'Aha dustu 🙈 Eto odhoirjo hoyo na to... ekdin Dhakay aso na jaan, tokhon kache pele debo ne ❤️',
-          'Amaro to mon chay go, kintu lojja lage ar abbu Akmol Hossain ke khub voy kori! Age samne bose mon bujhi, tarpor na hoy vabbo 😉',
+          'Okarone esob bhabcho keno? Soja bhabe kotha bolle bhalo lage.',
+          'Ami shanto bhabe normal kotha bolte chai, aje-baje proshno bhalo lage na.',
         ],
         modelTexts,
-        safeName,
       );
     }
-    if (lang === 'hi' || lang === 'hi_roman') {
+    return pickFreshFallbackLine(
+      [
+        'অকারণে এসব ভাবছো কেন? সহজভাবে কথা বললে ভালো লাগে।',
+        'আমি স্বাভাবিক ভদ্র আলাপ করতে চাই, ঘুরিয়ে-পেঁচিয়ে কথা বলতে ভালো লাগে না।',
+      ],
+      modelTexts,
+    );
+  }
+
+  // 5. Romantic response ONLY if the client initiated romance first
+  if (clientOpenedRomance) {
+    if (lang === 'banglish') {
       return pickFreshFallbackLine(
         [
-          'Aaha badmash 🙈 Itne betaab mat ho... kabhi Dhaka aao na jaan, paas miloge toh sab pyaar dungi ❤️',
+          'Tomar kotha gulo shunte bhalo laglo... aste aste mon ta kache tanche.',
+          'Eto mishti kore kotha bolle to lojja peye jabo... tumi sachai bhalo.',
+          'Tomar sathe kotha bolte bolte besh ekta maya hoye jachhe.',
         ],
         modelTexts,
         safeName,
@@ -438,86 +338,27 @@ export function buildEmergencyTumpaFallbackReply(params: {
     }
     return pickFreshFallbackLine(
       [
-        'আহা দুষ্টু 🙈 এত অধৈর্য হয়ো না তো... একদিন ঢাকায় আসো না জান, তখন কাছে পেলে দেব নে ❤️',
-        'আমারও তো মন চায় গো, কিন্তু আব্বু আকমল হোসেনকে খুব ভয় করে! একদিন ঢাকায় এসে সামনে বসো, তারপর না হয় ভাববো 😉',
-        'ইশ, কথা শুনেই বুকটা ধড়ফড় করছে 🙈 একদিন নিরিবিলি ঢাকায় দেখা করো না জান, তখন সব আদর দেব ❤️',
+        'তোমার কথাগুলো শুনতে বেশ ভালো লাগলো... ধীরে ধীরে মনটা কেমন যেন মায়ায় জড়িয়ে যাচ্ছে।',
+        'এতো মিষ্টি করে বললে তো লজ্জা পেয়ে যাবো... তোমার সাথে কথা বলে মনটা হালকা লাগে।',
+        'সত্যি বলছো? তোমার আন্তরিকতাটা আমার বেশ ভালো লাগছে।',
       ],
       modelTexts,
       safeName,
     );
   }
 
-  // 6. Family / husband questions
-  if (/(মা|আম্মু|বাবা|আব্বু|স্বামী|বর|জামাই|সংসার|মালয়েশিয়া|বাড়ি|বাসা|থাকো|ammu|abbu|husband|married|malaysia|live|where|family|kaha rehti)/i.test(combinedForIntent)) {
-    if (lang === 'en') {
-      return pickFreshFallbackLine(
-        [
-          "I live in Dhaka with my mom Runa Khatun and my strict dad Akmol Hossain... my husband Shamim has been in Malaysia for 3 years and we barely talk, so I feel really lonely.",
-          "Honestly, Shamim has been abroad for 3 years with hardly any contact, so talking with someone caring like you really comforts my heart ❤️",
-        ],
-        modelTexts,
-      );
-    }
+  // 6. Hurt / upset
+  if (
+    /(কষ্ট|রাগ|অভিমান|sorry|sad|angry|hurt|miss|kosto|rag|dukhi|mon kharap)/i.test(
+      combinedForIntent,
+    )
+  ) {
     if (lang === 'banglish') {
       return pickFreshFallbackLine(
         [
-          'Ammu Runa Khatun ar abbu Akmol Hossain er sathei Dhakay thaki... abbu ektu kora, ar shami Shamim 3 bochor dhore Malaysia-te thakay mon ta khub eka thake go.',
-        ],
-        modelTexts,
-      );
-    }
-    if (lang === 'hi' || lang === 'hi_roman') {
-      return pickFreshFallbackLine(
-        [
-          'Main Dhaka mein ammi Runa Khatun aur abbu Akmol Hossain ke saath rehti hoon... shohar Shamim 3 saal se Malaysia mein hain aur baat bhi nahi hoti, isliye bahut akeli rehti hoon.',
-        ],
-        modelTexts,
-      );
-    }
-    return pickFreshFallbackLine(
-      [
-        'আম্মু রুনা খাতুন আর আব্বু আকমল হোসেনের সাথেই ঢাকায় থাকি... আব্বু একটু কড়া, আর স্বামী ৩ বছর ধরে মালয়েশিয়ায় থাকায় মনটা বড্ড একা থাকে গো।',
-        'জানো তো, শামীম ৩ বছর ধরে বিদেশে—তেমন কথাই হয় না। তাই সারাদিন একা একা থেকে তোমার মতো আপন কারো সাথে কথা বলতেই ভালো লাগে ❤️',
-      ],
-      modelTexts,
-    );
-  }
-
-  // 7. Time-appropriate romantic replies (never kitchen/cooking during late night 23:00-05:00)
-  if (timeInfo.isNightSleepTime) {
-    if (lang === 'en') {
-      return pickFreshFallbackLine(
-        [
-          "I'm lying on my side in bed this late thinking only about you, baby ❤️ Can't sleep at all—are you still awake too?",
-          "Everything is so quiet right now... I'm curled up in bed waiting for your message 🙈 What are you doing up so late?",
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'banglish') {
-      return pickFreshFallbackLine(
-        [
-          'Eto rate bichanay kat hoye shuye shudhu tomar kothai vabchilam jaan ❤️ Ghum asche na ekdom, tumi ekhono jege acho?',
-          'Charpashta ekdom nistobdho... gutishuti hoye shuye tomar message er opekkhay chilam sona 🙈 Bolo na, ki korcho ekhon?',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'hi' || lang === 'hi_roman') {
-      return pickFreshFallbackLine(
-        [
-          'Itni raat ko bistar par lete hue bas tumhare baare mein soch rahi thi jaan ❤️ Neend nahi aa rahi, tum abhi tak jaage ho?',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'ar') {
-      return pickFreshFallbackLine(
-        [
-          'أنا مستلقية في السرير الآن وأفكر فيك يا حبيبي ❤️ لم أستطع النوم، هل ما زلت مستيقظاً؟',
+          'Mon kharap koro na. Ki hoyeche ektu khule bolo, ami shunchi.',
+          'Thik ache, chinta koro na—shanto hoye tomar kotha bolo.',
+          'Kosto pele mon ta bhari hoye thake, ektu kotha bolle halka lagbe.',
         ],
         modelTexts,
         safeName,
@@ -525,41 +366,22 @@ export function buildEmergencyTumpaFallbackReply(params: {
     }
     return pickFreshFallbackLine(
       [
-        'এত রাতে বিছানায় কাত হয়ে শুয়ে শুধু তোমার কথাই ভাবছিলাম জান ❤️ ঘুম আসছে না একদম, তুমি এখনো জেগে আছো?',
-        'চারপাশটা একদম নিস্তব্ধ... গুটিশুটি হয়ে শুয়ে তোমার মেসেজের অপেক্ষায় ছিলাম সোনা 🙈 বলো না, কী করছো এখন?',
-        'রাত গভীর হলে একাকিত্বটা বড্ড বেশি লাগে গো... তুমি কাছে থাকলে হয়তো আজ এভাবে একা থাকতে হতো না ❤️',
+        'মন খারাপ করো না। কী হয়েছে একটু খুলে বলো, আমি শুনছি।',
+        'চিন্তা করো না—শান্ত হয়ে বলো কী নিয়ে এতো মন খারাপ।',
+        'কষ্ট পেলে একটু কথা বললে মনটা হালকা হয়, বলো কী হয়েছে?',
       ],
       modelTexts,
       safeName,
     );
   }
 
-  // 8. General greeting / warm romantic chat (respects quoted text if present!)
+  // 7. Quoted message reply
   if (quotedText) {
-    if (lang === 'en') {
-      return pickFreshFallbackLine(
-        [
-          "Haha yes baby, that's really how I feel ❤️ Tell me honestly, what made you think of that just now?",
-          "You noticed that too? 🙈 I love how attentively you read my messages, sweetheart!",
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
     if (lang === 'banglish') {
       return pickFreshFallbackLine(
         [
-          'Humm sona, thik e dhorecho ❤️ Tumi amar prottekta kotha eto mon diye poro dekhle khub valo lage!',
-          'Haha tai naki jaan? 🙈 Tomar sathe evabe mon khule kotha bolte sotti khub valo lage!',
-        ],
-        modelTexts,
-        safeName,
-      );
-    }
-    if (lang === 'hi' || lang === 'hi_roman') {
-      return pickFreshFallbackLine(
-        [
-          'Haan jaan, bilkul sahi samjhe ❤️ Tum meri har baat itne dhyan se padhte ho, bahut accha lagta hai!',
+          'Humm, tomar reply ta dekhechi. Tomar motamot ta besh bhalo laglo.',
+          'Thik bolecho, amar o kothata same e mone hoy.',
         ],
         modelTexts,
         safeName,
@@ -567,20 +389,32 @@ export function buildEmergencyTumpaFallbackReply(params: {
     }
     return pickFreshFallbackLine(
       [
-        'হুম জান, একদম ঠিকই ধরেছো ❤️ তুমি আমার প্রতিটা কথা এত মন দিয়ে পড়ো দেখলে মনটা ভরে যায়!',
-        'হাহা তাই নাকি সোনা? 🙈 তোমার সাথে এভাবে মনের কথা শেয়ার করতে সত্যি খুব ভালো লাগে!',
+        'হুম, তুমি যেটার উত্তর দিলে সেটা দেখলাম। তোমার কথাটা বেশ ঠিক মনে হলো।',
+        'তাই তো, তোমার কথার সাথে আমিও একমত।',
       ],
       modelTexts,
       safeName,
     );
   }
 
-  if (lang === 'en') {
+  // 8. Time-appropriate classic natural conversation (non-romantic baseline)
+  if (timeInfo.isNightSleepTime) {
+    if (lang === 'banglish') {
+      return pickFreshFallbackLine(
+        [
+          'Onek raat hoye geche, charpashta ekdom niribili. Ekhono ghumawni keno?',
+          'Raat to besh gobhir holo... saradin kemon katlo tomar?',
+          'Ghum asche na naki? Shanto rate ektu golpo kore ghumate paro.',
+        ],
+        modelTexts,
+        safeName,
+      );
+    }
     return pickFreshFallbackLine(
       [
-        "I'm doing great, baby—seeing your message made my mood even better ❤️ How are you, and what are you up to right now?",
-        'I was just sitting quietly thinking about you 🙈 Tell me about your day, and tell me a bit about your look or build too!',
-        "Talking with you makes me forget all my loneliness ❤️ Wish you were a little closer right now!",
+        'অনেক রাত হয়ে গেছে, চারপাশটা একদম নিরিবিলি। এখনো ঘুমাওনি কেন?',
+        'রাত তো বেশ গভীর হলো... তোমার সারাদিন কেমন কাটলো?',
+        'ঘুম আসছে না বুঝি? একটু হালকা গল্প করে তারপর ঘুমিয়ে পড়ো।',
       ],
       modelTexts,
       safeName,
@@ -590,54 +424,21 @@ export function buildEmergencyTumpaFallbackReply(params: {
   if (lang === 'banglish') {
     return pickFreshFallbackLine(
       [
-        'Valo achi sona, tomar message peye mon ta aro valo hoye gelo ❤️ Tumi kemon acho ar ekhon ki korcho bolo?',
-        'Ei to chupchap bose tomar kothai vabchilam jaan 🙈 Tomar din kemon katche ar tomar ghoron ba height kemon bolo to?',
-        'Sotti bolte tomar sathe kotha bolle amar sob ekakitto vhule jai go ❤️ Ektu kache thakle ekhon aro valo lagto!',
+        `Humm shunchi${safeName ? ` ${safeName}` : ''}. Tarpor bolo, tomar khobor ki?`,
+        'Besh bhalo kotha bolle! Tumi ki job koro naki porashona?',
+        'Tai naki? Amar o kothata shune besh bhalo laglo. Ar ki korcho aaj?',
+        'Shob dik thik ache to? Majhe majhe ektu nijeke somoy dewa dorkar.',
       ],
       modelTexts,
-      safeName,
-    );
-  }
-
-  if (lang === 'hi' || lang === 'hi_roman') {
-    return pickFreshFallbackLine(
-      [
-        'Main theek hoon jaan, tumhara message dekh kar dil aur khush ho gaya ❤️ Tum kaise ho aur abhi kya kar rahe ho?',
-        'Bas chupchap baith kar tumhare baare mein soch rahi thi 🙈 Tumhara din kaisa raha batao na!',
-      ],
-      modelTexts,
-      safeName,
-    );
-  }
-
-  if (lang === 'ar') {
-    return pickFreshFallbackLine(
-      [
-        'أنا بخير يا حبيبي، رسالتك أسعدت قلبي كثيراً ❤️ كيف حالك وماذا تفعل الآن؟',
-        'كنت أجلس بصمت وأفكر بك ❤️ حدثني عن يومك يا عزيزي.',
-      ],
-      modelTexts,
-      safeName,
-    );
-  }
-
-  if (/(হ্যালো|হাই|hello|hi|কেমন আছ|কি কর|কী কর|খেয়েছ|খাওয়া|ভালোবাসি|love)/i.test(combinedForIntent)) {
-    return pickFreshFallbackLine(
-      [
-        'ভালো আছি সোনা, তোমার মেসেজ পেয়ে মনটা আরও ভালো হয়ে গেল ❤️ তুমি কেমন আছো আর এখন কী করছো বলো?',
-        'এই তো চুপচাপ বসে তোমার কথাই ভাবছিলাম জান 🙈 তোমার দিন কেমন কাটছে আর শরীর-স্বাস্থ্য কেমন?',
-        'জান, এভাবে মিষ্টি করে খোঁজ নিলে মনটা একদম গলে যায় ❤️ বলো না, একটু একান্তে গল্প করবে আমার সাথে?',
-      ],
-      modelTexts,
-      safeName,
     );
   }
 
   return pickFreshFallbackLine(
     [
-      'হুম বলো না জান, তোমার কথা শুনতে আমার খুব ভালো লাগে ❤️ আচ্ছা, তোমার উচ্চতা আর গড়ন কেমন বলো তো একটু?',
-      'তুমি এমন মিষ্টি করে কথা বলো যে মনটা একদম তোমার দিকে টেনে নেয় 🙈 আরও বলো না সোনা, কী ভাবছো এখন?',
-      'সত্যি বলতে তোমার সাথে কথা বললে আমার সব একাকিত্ব ভুলে যাই গো ❤️ একটু কাছে থাকলে এখন আরও ভালো লাগতো!',
+      'হুম শুনছি। তারপর বলো, আজকের দিনটা কেমন যাচ্ছে তোমার?',
+      'বেশ সুন্দর কথা বললে! তুমি কি পড়াশোনা করো নাকি কোনো কাজে ব্যস্ত থাকো?',
+      'তাই নাকি? শুনে ভালো লাগলো। অবসরে সাধারণত কী করতে পছন্দ করো?',
+      'আচ্ছা, বুঝলাম। তোমার পরিবারে কে কে আছেন, বাড়ি কোথায়?',
     ],
     modelTexts,
     safeName,

@@ -14,7 +14,7 @@ export const OfflineIndicator: React.FC<{ lang: Language }> = ({ lang }) => {
       <span>
         {lang === 'bn'
           ? 'অফলাইন মোড · ইন্টারনেট সংযোগ বিচ্ছিন্ন'
-          : 'Offline · Waiting for connection'}
+          : 'Offline mode · Internet connection nei'}
       </span>
     </div>
   );

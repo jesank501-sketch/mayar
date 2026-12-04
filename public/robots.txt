@@ -1,3 +1,9 @@
 User-agent: *
 Allow: /
+Allow: /about-us
+Allow: /contact-us
+Allow: /privacy-policy
+Allow: /disclaimer
 Disallow: /api/
+
+Sitemap: https://tumpa.online/sitemap.xml

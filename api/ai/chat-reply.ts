@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   checkAdminDocWithToken,
   type ChatTurnInput,
   collectGeminiApiKeys,
   type FirebaseAppletConfig,
   generateTumpaChatReply,
   isAllowedClientCaller,
+  isBootstrappedAdminEmail,
+  isThreadOwnedByCaller,
   normalizeChatTurns,
   parseTumpaReplyStage,
   resolveGeminiErrorPayload,
@@ -63,6 +64,10 @@ export async function POST(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => null)) as {
       threadId?: unknown;
       clientName?: unknown;
+      profileName?: unknown;
+      profileTagline?: unknown;
+      profileDescription?: unknown;
+      profileCustomPrompt?: unknown;
       customPersonaNotes?: unknown;
       replyStage?: unknown;
       knownDays?: unknown;
@@ -75,9 +80,9 @@ export async function POST(req: Request): Promise<Response> {
       return jsonResponse(400, { error: 'Invalid thread identifier' });
     }
 
-    if (threadId !== caller.uid) {
+    if (!isThreadOwnedByCaller(threadId, caller.uid)) {
       const isBootstrappedAdmin =
-        caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+        isBootstrappedAdminEmail(caller.email) && caller.emailVerified;
       const isAllowedAdmin =
         isBootstrappedAdmin ||
         (await checkAdminDocWithToken(caller.uid, token, firebaseConfig));
@@ -91,7 +96,8 @@ export async function POST(req: Request): Promise<Response> {
       return jsonResponse(400, { error: 'Conversation messages are required' });
     }
 
-    const normalizedTurns = normalizeChatTurns(rawMessages);
+    const profileName = typeof body?.profileName === 'string' ? body.profileName : '';
+    const normalizedTurns = normalizeChatTurns(rawMessages, profileName);
     if (
       normalizedTurns.length === 0 ||
       normalizedTurns[normalizedTurns.length - 1].role !== 'user'
@@ -118,6 +124,12 @@ export async function POST(req: Request): Promise<Response> {
       apiKeys,
       threadId,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
+      profileName,
+      profileTagline: typeof body?.profileTagline === 'string' ? body.profileTagline : '',
+      profileDescription:
+        typeof body?.profileDescription === 'string' ? body.profileDescription : '',
+      profileCustomPrompt:
+        typeof body?.profileCustomPrompt === 'string' ? body.profileCustomPrompt : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
       replyStage: parseTumpaReplyStage(body?.replyStage),

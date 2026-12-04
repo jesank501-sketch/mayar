@@ -62,7 +62,7 @@ export default {
 
     if (pathname === '/robots.txt') {
       const origin = url.origin;
-      const body = `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`;
+      const body = `User-agent: *\nAllow: /\nAllow: /about-us\nAllow: /contact-us\nAllow: /privacy-policy\nAllow: /disclaimer\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`;
       return new Response(body, {
         status: 200,
         headers: {
@@ -75,7 +75,20 @@ export default {
     if (pathname === '/sitemap.xml') {
       const origin = url.origin;
       const lastmod = new Date().toISOString().split('T')[0];
-      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`;
+      const urls = [
+        { path: '/', changefreq: 'daily', priority: '1.0' },
+        { path: '/about-us', changefreq: 'weekly', priority: '0.8' },
+        { path: '/contact-us', changefreq: 'weekly', priority: '0.8' },
+        { path: '/privacy-policy', changefreq: 'monthly', priority: '0.7' },
+        { path: '/disclaimer', changefreq: 'monthly', priority: '0.7' },
+      ];
+      const urlNodes = urls
+        .map(
+          (entry) =>
+            `  <url>\n    <loc>${origin}${entry.path}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`,
+        )
+        .join('\n');
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlNodes}\n</urlset>\n`;
       return new Response(xml, {
         status: 200,
         headers: {

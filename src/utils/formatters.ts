@@ -25,10 +25,10 @@ export function formatRelativeTime(ts: Timestamp | null | undefined, lang: Langu
   const diffHr = Math.floor(diffMin / 60);
   const diffDay = Math.floor(diffHr / 24);
 
-  if (diffMin < 1) return lang === 'bn' ? 'এইমাত্র' : 'Just now';
-  if (diffMin < 60) return lang === 'bn' ? `${diffMin} মি.` : `${diffMin}m`;
-  if (diffHr < 24) return lang === 'bn' ? `${diffHr} ঘ.` : `${diffHr}h`;
-  if (diffDay < 7) return lang === 'bn' ? `${diffDay} দি.` : `${diffDay}d`;
+  if (diffMin < 1) return lang === 'bn' ? 'এইমাত্র' : 'Ekhoni';
+  if (diffMin < 60) return lang === 'bn' ? `${diffMin} মি.` : `${diffMin} min`;
+  if (diffHr < 24) return lang === 'bn' ? `${diffHr} ঘ.` : `${diffHr} ghonta`;
+  if (diffDay < 7) return lang === 'bn' ? `${diffDay} দি.` : `${diffDay} din`;
 
   const locale = lang === 'bn' ? 'bn-BD' : 'en-US';
   return new Intl.DateTimeFormat(locale, {

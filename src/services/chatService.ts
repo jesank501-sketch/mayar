@@ -13,6 +13,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -24,12 +25,17 @@ import {
 import {
   AdminPresence,
   AiChatMode,
+  BillingFeeSettings,
   BroadcastCategory,
   ChatMessage,
+  ChatThread,
   DEFAULT_AI_PERSONA_NOTES,
+  DEFAULT_BILLING_SETTINGS,
+  DEFAULT_GIRL_PROFILES,
   DEFAULT_PAGE_SETTINGS,
   DEFAULT_SPONSORED_LINKS_CONFIG,
   FIELD_LIMITS,
+  GirlProfile,
   MessageType,
   PresenceMode,
   PublicPageSettings,
@@ -37,6 +43,7 @@ import {
   SenderRole,
   SponsoredLinksConfig,
   ThreadStatus,
+  UserActivityDaily,
   UserLinkState,
 } from '../types';
 import { clampText } from '../utils/formatters';
@@ -52,8 +59,110 @@ import {
   PhoneDemoMeta,
 } from '../utils/phoneAuth';
 
+export function getThreadIdForProfile(uid: string, profileId: string): string {
+  const cleanProfile = (profileId || 'tumpa').trim();
+  if (!cleanProfile || cleanProfile === 'tumpa') {
+    return uid;
+  }
+  return `${uid}__${cleanProfile}`;
+}
+
+export function getProfileIdFromThread(thread: Pick<ChatThread, 'id' | 'profileId'>): string {
+  if (thread.profileId && thread.profileId.trim()) {
+    return thread.profileId.trim();
+  }
+  const idx = thread.id.indexOf('__');
+  if (idx !== -1 && idx + 2 < thread.id.length) {
+    return thread.id.slice(idx + 2);
+  }
+  return 'tumpa';
+}
+
+export function extractNameFromClientMessage(rawText: string): string {
+  const clean = (rawText ?? '').trim();
+  if (!clean || clean.length > 220) return '';
+
+  const patterns: RegExp[] = [
+    /(?:আমার\s+নাম|amr\s+nam|amar\s+na?am)\s*(?:হলো|হল|হচ্ছে|holo|hocche|is|:|-)?\s*([^\n,.!?।]{2,32})/i,
+    /(?:আমি|ami)\s+([^\n,.!?।]{2,26})\s+(?:বলছি|bolchi|bolsi)/i,
+    /(?:my\s+name\s+is|i\s*am|i'm|call\s+me|this\s+is)\s+([a-zA-Z\u0980-\u09FF][a-zA-Z\u0980-\u09FF\s.'-]{1,28})/i,
+    /(?:mera\s+na?am|मेरा\s+नाम)\s+([^\n,.!?।]{2,28})/i,
+  ];
+
+  const blockedWords = new Set([
+    'কি',
+    'কী',
+    'কে',
+    'কেন',
+    'কোথায়',
+    'কিভাবে',
+    'what',
+    'who',
+    'why',
+    'how',
+    'ki',
+    'kya',
+    'tum',
+    'tumi',
+    'apni',
+    'tomar',
+    'apnar',
+    'good',
+    'fine',
+    'ok',
+    'okay',
+    'hello',
+    'hi',
+    'hlw',
+    'busy',
+    'sad',
+    'happy',
+    'alone',
+    'single',
+    'free',
+    'here',
+    'bhalo',
+    'valo',
+    'ভালো',
+    'একা',
+  ]);
+
+  for (const regex of patterns) {
+    const match = clean.match(regex);
+    if (!match?.[1]) continue;
+    let candidate = match[1]
+      .replace(/\s+(?:bro|bhai|apu|sir|madam|dear|baby|jaan|sona|shona|and|ar|আর|তুমি|আপনি|তোমার)$/i, '')
+      .trim();
+    candidate = candidate.replace(/^[:\-–\s"']+|["'\s.!?।]+$/g, '').trim();
+    if (candidate.length < 2 || candidate.length > 32) continue;
+    const words = candidate.split(/\s+/).slice(0, 3);
+    if (words.length === 0) continue;
+    const normalizedFirst = words[0].toLowerCase();
+    if (blockedWords.has(normalizedFirst)) continue;
+    if (/[?？]/.test(candidate)) continue;
+    return clampText(words.join(' '), FIELD_LIMITS.DISPLAY_NAME_MAX);
+  }
+  return '';
+}
+
+export async function saveClientHeardName(threadId: string, heardName: string): Promise<void> {
+  const cleanName = clampText(heardName, FIELD_LIMITS.DISPLAY_NAME_MAX);
+  if (!threadId || !cleanName) return;
+  try {
+    await updateDoc(doc(db, 'threads', threadId), {
+      clientHeardName: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking: never interrupt chat messaging
+  }
+}
+
 export async function checkIsAdmin(user: User): Promise<boolean> {
-  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified) {
+  if (
+    (user.email ?? '').trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
+    user.emailVerified
+  ) {
     return true;
   }
   try {
@@ -131,6 +240,584 @@ export async function ensurePublicSettingsInitialized(admin: User): Promise<void
   }
 }
 
+export async function ensureBillingSettingsInitialized(admin: User): Promise<void> {
+  const ref = doc(db, 'settings', 'billing');
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        premiumFeeBdt: DEFAULT_BILLING_SETTINGS.premiumFeeBdt,
+        callLocked: DEFAULT_BILLING_SETTINGS.callLocked,
+        comingSoonMessage: DEFAULT_BILLING_SETTINGS.comingSoonMessage,
+        updatedAt: serverTimestamp(),
+        updatedBy: admin.uid,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'settings/billing');
+  }
+}
+
+export async function saveBillingSettings(
+  admin: User,
+  billing: BillingFeeSettings,
+): Promise<void> {
+  const ref = doc(db, 'settings', 'billing');
+  const payload = {
+    premiumFeeBdt: Math.max(0, Math.min(100000, Math.round(Number(billing.premiumFeeBdt) || 0))),
+    callLocked: Boolean(billing.callLocked),
+    comingSoonMessage: clampText(
+      billing.comingSoonMessage,
+      300,
+      DEFAULT_BILLING_SETTINGS.comingSoonMessage,
+    ),
+    updatedAt: serverTimestamp(),
+    updatedBy: admin.uid,
+  };
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'settings/billing');
+  }
+}
+
+export async function ensureDefaultGirlProfilesInitialized(admin: User): Promise<void> {
+  try {
+    const snap = await getDocs(collection(db, 'girlProfiles'));
+    const existingMap = new Map(
+      snap.docs.map((d) => [d.id, d.data() as Partial<GirlProfile> & Record<string, unknown>]),
+    );
+
+    for (const profile of DEFAULT_GIRL_PROFILES) {
+      const ref = doc(db, 'girlProfiles', profile.id);
+      const existing = existingMap.get(profile.id);
+      if (!existing) {
+        await setDoc(ref, {
+          id: profile.id,
+          name: clampText(profile.name, 80, 'Profile'),
+          tagline: clampText(profile.tagline, 160, 'Online Companion'),
+          description: clampText(profile.description, 500, profile.tagline),
+          avatarURL: isSafeAvatarUrl(profile.avatarURL)
+            ? profile.avatarURL
+            : DEFAULT_PAGE_SETTINGS.adminAvatarURL,
+          isOnline: Boolean(profile.isOnline),
+          aiAutoReplyEnabled: Boolean(profile.aiAutoReplyEnabled),
+          isDefault: true,
+          greetingMessage: clampText(
+            profile.greetingMessage,
+            FIELD_LIMITS.GREETING_MAX,
+            DEFAULT_PAGE_SETTINGS.greetingMessage,
+          ),
+          offlineAutoReply: clampText(
+            profile.offlineAutoReply,
+            FIELD_LIMITS.OFFLINE_REPLY_MAX,
+            DEFAULT_PAGE_SETTINGS.offlineAutoReply,
+          ),
+          aiCustomPrompt: clampText(
+            profile.aiCustomPrompt,
+            FIELD_LIMITS.GIRL_AI_PROMPT_MAX,
+            '',
+          ),
+          sortOrder: profile.sortOrder,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          updatedBy: admin.uid,
+        });
+        continue;
+      }
+
+      const existingKeys = Object.keys(existing);
+      const allowedKeys = new Set([
+        'id',
+        'name',
+        'tagline',
+        'description',
+        'avatarURL',
+        'isOnline',
+        'aiAutoReplyEnabled',
+        'isDefault',
+        'greetingMessage',
+        'offlineAutoReply',
+        'aiCustomPrompt',
+        'sortOrder',
+        'createdAt',
+        'updatedAt',
+        'updatedBy',
+      ]);
+      const hasUnknownKey = existingKeys.some((k) => !allowedKeys.has(k));
+      const isMissingCoreFields =
+        existing.id !== profile.id ||
+        typeof existing.name !== 'string' ||
+        !existing.name.trim() ||
+        typeof existing.tagline !== 'string' ||
+        !existing.tagline.trim() ||
+        typeof existing.description !== 'string' ||
+        !existing.description.trim() ||
+        typeof existing.avatarURL !== 'string' ||
+        !isSafeAvatarUrl(existing.avatarURL) ||
+        typeof existing.isOnline !== 'boolean' ||
+        typeof existing.aiAutoReplyEnabled !== 'boolean' ||
+        typeof existing.isDefault !== 'boolean' ||
+        typeof existing.greetingMessage !== 'string' ||
+        !existing.greetingMessage.trim() ||
+        typeof existing.offlineAutoReply !== 'string' ||
+        !existing.offlineAutoReply.trim() ||
+        typeof existing.sortOrder !== 'number' ||
+        !Number.isInteger(existing.sortOrder) ||
+        !existing.createdAt ||
+        hasUnknownKey;
+
+      if (isMissingCoreFields) {
+        const cleanAvatar =
+          typeof existing.avatarURL === 'string' && isSafeAvatarUrl(existing.avatarURL)
+            ? existing.avatarURL
+            : profile.avatarURL;
+        await setDoc(ref, {
+          id: profile.id,
+          name: clampText(existing.name, 80, profile.name),
+          tagline: clampText(existing.tagline, 160, profile.tagline),
+          description: clampText(existing.description, 500, profile.description),
+          avatarURL: cleanAvatar,
+          isOnline: typeof existing.isOnline === 'boolean' ? existing.isOnline : true,
+          aiAutoReplyEnabled:
+            typeof existing.aiAutoReplyEnabled === 'boolean'
+              ? existing.aiAutoReplyEnabled
+              : true,
+          isDefault: true,
+          greetingMessage: clampText(
+            existing.greetingMessage,
+            FIELD_LIMITS.GREETING_MAX,
+            profile.greetingMessage,
+          ),
+          offlineAutoReply: clampText(
+            existing.offlineAutoReply,
+            FIELD_LIMITS.OFFLINE_REPLY_MAX,
+            profile.offlineAutoReply,
+          ),
+          aiCustomPrompt: clampText(
+            typeof existing.aiCustomPrompt === 'string'
+              ? existing.aiCustomPrompt
+              : profile.aiCustomPrompt,
+            FIELD_LIMITS.GIRL_AI_PROMPT_MAX,
+            '',
+          ),
+          sortOrder:
+            typeof existing.sortOrder === 'number' &&
+            Number.isInteger(existing.sortOrder) &&
+            existing.sortOrder >= 0 &&
+            existing.sortOrder <= 1000
+              ? existing.sortOrder
+              : profile.sortOrder,
+          createdAt: existing.createdAt || serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          updatedBy: admin.uid,
+        });
+      } else if (existing.aiCustomPrompt === undefined) {
+        await updateDoc(ref, {
+          tagline: clampText(profile.tagline, 160, existing.tagline || 'Online Companion'),
+          description: clampText(profile.description, 500, existing.description || profile.tagline),
+          isOnline: true,
+          aiAutoReplyEnabled: true,
+          aiCustomPrompt: clampText(
+            profile.aiCustomPrompt,
+            FIELD_LIMITS.GIRL_AI_PROMPT_MAX,
+            '',
+          ),
+          updatedAt: serverTimestamp(),
+          updatedBy: admin.uid,
+        });
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'girlProfiles');
+  }
+}
+
+export async function createCustomGirlProfile(
+  admin: User,
+  input: {
+    name: string;
+    tagline: string;
+    description: string;
+    avatarURL: string;
+    isOnline: boolean;
+    aiAutoReplyEnabled: boolean;
+    greetingMessage: string;
+    offlineAutoReply: string;
+    aiCustomPrompt?: string;
+    sortOrder?: number;
+  },
+): Promise<string> {
+  const cleanName = clampText(input.name, 80);
+  if (!cleanName) {
+    throw new Error('প্রোফাইলের নাম দেওয়া আবশ্যক।');
+  }
+  const slugBase = cleanName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const id = `${slugBase || 'girl'}_${Date.now().toString(36)}`;
+  const safeAvatar =
+    input.avatarURL && isSafeAvatarUrl(input.avatarURL)
+      ? input.avatarURL
+      : DEFAULT_PAGE_SETTINGS.adminAvatarURL;
+
+  try {
+    await setDoc(doc(db, 'girlProfiles', id), {
+      id,
+      name: cleanName,
+      tagline: clampText(input.tagline, 160, 'নতুন প্রোফাইল'),
+      description: clampText(input.description, 500, 'সহজ ও আন্তরিকভাবে কথা বলি।'),
+      avatarURL: safeAvatar,
+      isOnline: Boolean(input.isOnline),
+      aiAutoReplyEnabled: Boolean(input.aiAutoReplyEnabled),
+      isDefault: false,
+      greetingMessage: clampText(
+        input.greetingMessage,
+        FIELD_LIMITS.GREETING_MAX,
+        'কেমন আছো? অনেকক্ষণ ধরে একা বসে ছিলাম... একটু গল্প করবে?',
+      ),
+      offlineAutoReply: clampText(
+        input.offlineAutoReply,
+        FIELD_LIMITS.OFFLINE_REPLY_MAX,
+        'এখন একটু অফলাইনে আছি, ফিরে এসে তোমার মেসেজের উত্তর দেবো।',
+      ),
+      aiCustomPrompt: clampText(
+        input.aiCustomPrompt,
+        FIELD_LIMITS.GIRL_AI_PROMPT_MAX,
+        '',
+      ),
+      sortOrder: Math.max(0, Math.min(1000, Math.round(input.sortOrder ?? 10))),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: admin.uid,
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `girlProfiles/${id}`);
+    throw error;
+  }
+}
+
+export async function updateGirlProfile(
+  admin: User,
+  profileId: string,
+  patch: Partial<
+    Pick<
+      GirlProfile,
+      | 'name'
+      | 'tagline'
+      | 'description'
+      | 'avatarURL'
+      | 'isOnline'
+      | 'aiAutoReplyEnabled'
+      | 'greetingMessage'
+      | 'offlineAutoReply'
+      | 'aiCustomPrompt'
+      | 'sortOrder'
+    >
+  >,
+): Promise<void> {
+  const ref = doc(db, 'girlProfiles', profileId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const seed = DEFAULT_GIRL_PROFILES.find((p) => p.id === profileId);
+      if (!seed) return;
+      const merged = { ...seed, ...patch };
+      await setDoc(ref, {
+        id: seed.id,
+        name: clampText(merged.name, 80, seed.name),
+        tagline: clampText(merged.tagline, 160, seed.tagline),
+        description: clampText(merged.description, 500, seed.description),
+        avatarURL: isSafeAvatarUrl(merged.avatarURL) ? merged.avatarURL : seed.avatarURL,
+        isOnline: Boolean(merged.isOnline),
+        aiAutoReplyEnabled: Boolean(merged.aiAutoReplyEnabled),
+        isDefault: true,
+        greetingMessage: clampText(
+          merged.greetingMessage,
+          FIELD_LIMITS.GREETING_MAX,
+          seed.greetingMessage,
+        ),
+        offlineAutoReply: clampText(
+          merged.offlineAutoReply,
+          FIELD_LIMITS.OFFLINE_REPLY_MAX,
+          seed.offlineAutoReply,
+        ),
+        aiCustomPrompt: clampText(
+          merged.aiCustomPrompt,
+          FIELD_LIMITS.GIRL_AI_PROMPT_MAX,
+          seed.aiCustomPrompt ?? '',
+        ),
+        sortOrder: Math.max(0, Math.min(1000, Math.round(merged.sortOrder ?? seed.sortOrder))),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: admin.uid,
+      });
+      return;
+    }
+
+    const existingData = snap.data() as Partial<GirlProfile> & Record<string, unknown>;
+    const seed = DEFAULT_GIRL_PROFILES.find((p) => p.id === profileId);
+    const hasCoreFields =
+      existingData.id === profileId &&
+      typeof existingData.isDefault === 'boolean' &&
+      Boolean(existingData.createdAt) &&
+      typeof existingData.greetingMessage === 'string' &&
+      existingData.greetingMessage.trim().length > 0 &&
+      typeof existingData.offlineAutoReply === 'string' &&
+      existingData.offlineAutoReply.trim().length > 0 &&
+      typeof existingData.sortOrder === 'number' &&
+      Number.isInteger(existingData.sortOrder);
+
+    if (!hasCoreFields) {
+      const safeAvatarCandidate =
+        patch.avatarURL !== undefined
+          ? patch.avatarURL
+          : typeof existingData.avatarURL === 'string'
+            ? existingData.avatarURL
+            : '';
+      const resolvedAvatar = isSafeAvatarUrl(safeAvatarCandidate)
+        ? safeAvatarCandidate || seed?.avatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL
+        : seed?.avatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL;
+
+      await setDoc(ref, {
+        id: profileId,
+        name: clampText(
+          patch.name ?? (typeof existingData.name === 'string' ? existingData.name : ''),
+          80,
+          seed?.name ?? 'Profile',
+        ),
+        tagline: clampText(
+          patch.tagline ?? (typeof existingData.tagline === 'string' ? existingData.tagline : ''),
+          160,
+          seed?.tagline ?? 'Companion',
+        ),
+        description: clampText(
+          patch.description ??
+            (typeof existingData.description === 'string' ? existingData.description : ''),
+          500,
+          seed?.description ?? 'Private chat',
+        ),
+        avatarURL: resolvedAvatar,
+        isOnline:
+          typeof patch.isOnline === 'boolean'
+            ? patch.isOnline
+            : typeof existingData.isOnline === 'boolean'
+              ? existingData.isOnline
+              : true,
+        aiAutoReplyEnabled:
+          typeof patch.aiAutoReplyEnabled === 'boolean'
+            ? patch.aiAutoReplyEnabled
+            : typeof existingData.aiAutoReplyEnabled === 'boolean'
+              ? existingData.aiAutoReplyEnabled
+              : true,
+        isDefault:
+          typeof existingData.isDefault === 'boolean' ? existingData.isDefault : Boolean(seed),
+        greetingMessage: clampText(
+          patch.greetingMessage ??
+            (typeof existingData.greetingMessage === 'string'
+              ? existingData.greetingMessage
+              : ''),
+          FIELD_LIMITS.GREETING_MAX,
+          seed?.greetingMessage ?? DEFAULT_PAGE_SETTINGS.greetingMessage,
+        ),
+        offlineAutoReply: clampText(
+          patch.offlineAutoReply ??
+            (typeof existingData.offlineAutoReply === 'string'
+              ? existingData.offlineAutoReply
+              : ''),
+          FIELD_LIMITS.OFFLINE_REPLY_MAX,
+          seed?.offlineAutoReply ?? DEFAULT_PAGE_SETTINGS.offlineAutoReply,
+        ),
+        aiCustomPrompt: clampText(
+          patch.aiCustomPrompt ??
+            (typeof existingData.aiCustomPrompt === 'string'
+              ? existingData.aiCustomPrompt
+              : seed?.aiCustomPrompt ?? ''),
+          FIELD_LIMITS.GIRL_AI_PROMPT_MAX,
+          '',
+        ),
+        sortOrder:
+          typeof patch.sortOrder === 'number'
+            ? Math.max(0, Math.min(1000, Math.round(patch.sortOrder)))
+            : typeof existingData.sortOrder === 'number' && Number.isInteger(existingData.sortOrder)
+              ? existingData.sortOrder
+              : seed?.sortOrder ?? 10,
+        createdAt: existingData.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: admin.uid,
+      });
+      return;
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+      updatedBy: admin.uid,
+    };
+    if (patch.name !== undefined) updatePayload.name = clampText(patch.name, 80, 'Profile');
+    if (patch.tagline !== undefined) updatePayload.tagline = clampText(patch.tagline, 160, 'Companion');
+    if (patch.description !== undefined) updatePayload.description = clampText(patch.description, 500, 'Private chat');
+    if (patch.avatarURL !== undefined && isSafeAvatarUrl(patch.avatarURL)) {
+      updatePayload.avatarURL = patch.avatarURL || DEFAULT_PAGE_SETTINGS.adminAvatarURL;
+    }
+    if (typeof patch.isOnline === 'boolean') updatePayload.isOnline = patch.isOnline;
+    if (typeof patch.aiAutoReplyEnabled === 'boolean') {
+      updatePayload.aiAutoReplyEnabled = patch.aiAutoReplyEnabled;
+    }
+    if (patch.greetingMessage !== undefined) {
+      updatePayload.greetingMessage = clampText(
+        patch.greetingMessage,
+        FIELD_LIMITS.GREETING_MAX,
+        DEFAULT_PAGE_SETTINGS.greetingMessage,
+      );
+    }
+    if (patch.offlineAutoReply !== undefined) {
+      updatePayload.offlineAutoReply = clampText(
+        patch.offlineAutoReply,
+        FIELD_LIMITS.OFFLINE_REPLY_MAX,
+        DEFAULT_PAGE_SETTINGS.offlineAutoReply,
+      );
+    }
+    if (patch.aiCustomPrompt !== undefined) {
+      updatePayload.aiCustomPrompt = clampText(
+        patch.aiCustomPrompt,
+        FIELD_LIMITS.GIRL_AI_PROMPT_MAX,
+        '',
+      );
+    }
+    if (typeof patch.sortOrder === 'number') {
+      updatePayload.sortOrder = Math.max(0, Math.min(1000, Math.round(patch.sortOrder)));
+    }
+
+    await updateDoc(ref, updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `girlProfiles/${profileId}`);
+  }
+}
+
+export async function deleteCustomGirlProfile(profileId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'girlProfiles', profileId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `girlProfiles/${profileId}`);
+  }
+}
+
+export function getTodayDateKey(now = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const y = parts.find((p) => p.type === 'year')?.value ?? '2026';
+    const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+    const d = parts.find((p) => p.type === 'day')?.value ?? '01';
+    return `${y}${m}${d}`;
+  } catch {
+    const y = String(now.getFullYear());
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}${m}${d}`;
+  }
+}
+
+export async function recordClientPresenceTick(params: {
+  userId: string;
+  deltaSeconds: number;
+  activeProfileId?: string;
+}): Promise<void> {
+  const { userId, deltaSeconds, activeProfileId } = params;
+  if (!userId || deltaSeconds < 0) return;
+  const dateKey = getTodayDateKey();
+  const docId = `${userId}_${dateKey}`;
+  const ref = doc(db, 'userActivityDaily', docId);
+  const safeDelta = Math.max(0, Math.min(300, Math.round(deltaSeconds)));
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const profiles = activeProfileId ? [activeProfileId.slice(0, 64)] : [];
+      await setDoc(ref, {
+        userId,
+        dateKey,
+        activeSeconds: Math.min(86400, safeDelta),
+        bannerImpressions: 0,
+        popupImpressions: 0,
+        linkClicks: 0,
+        activeProfileIds: profiles,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const data = snap.data() as Partial<UserActivityDaily>;
+      const prevSec = typeof data.activeSeconds === 'number' ? data.activeSeconds : 0;
+      const nextSec = Math.min(86400, prevSec + safeDelta);
+      const prevProfiles = Array.isArray(data.activeProfileIds) ? data.activeProfileIds : [];
+      const nextProfiles =
+        activeProfileId && !prevProfiles.includes(activeProfileId) && prevProfiles.length < 20
+          ? [...prevProfiles, activeProfileId.slice(0, 64)]
+          : prevProfiles;
+
+      await updateDoc(ref, {
+        activeSeconds: nextSec,
+        activeProfileIds: nextProfiles,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking analytics heartbeat
+  }
+}
+
+export async function recordClientAdEvent(params: {
+  userId: string;
+  type: 'banner' | 'popup' | 'click';
+}): Promise<void> {
+  const { userId, type } = params;
+  if (!userId) return;
+  const dateKey = getTodayDateKey();
+  const docId = `${userId}_${dateKey}`;
+  const ref = doc(db, 'userActivityDaily', docId);
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        userId,
+        dateKey,
+        activeSeconds: 0,
+        bannerImpressions: type === 'banner' ? 1 : 0,
+        popupImpressions: type === 'popup' ? 1 : 0,
+        linkClicks: type === 'click' ? 1 : 0,
+        activeProfileIds: [],
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const data = snap.data() as Partial<UserActivityDaily>;
+      if (type === 'banner') {
+        const nextVal = Math.min(5000, (data.bannerImpressions ?? 0) + 1);
+        await updateDoc(ref, { bannerImpressions: nextVal, updatedAt: serverTimestamp() });
+      } else if (type === 'popup') {
+        const nextVal = Math.min(1000, (data.popupImpressions ?? 0) + 1);
+        await updateDoc(ref, { popupImpressions: nextVal, updatedAt: serverTimestamp() });
+      } else {
+        const nextVal = Math.min(1000, (data.linkClicks ?? 0) + 1);
+        await updateDoc(ref, { linkClicks: nextVal, updatedAt: serverTimestamp() });
+      }
+    }
+  } catch {
+    // Non-blocking ad analytics event
+  }
+}
+
 export async function updateAdminPresence(
   admin: User,
   isOnline: boolean,
@@ -147,6 +834,80 @@ export async function updateAdminPresence(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'presence/admin');
   }
+}
+
+export async function ensureProfileThread(params: {
+  user: User;
+  profile: GirlProfile;
+  settings: PublicPageSettings;
+  clientPhotoURL: string;
+}): Promise<string> {
+  const { user, profile, settings, clientPhotoURL } = params;
+  const threadId = getThreadIdForProfile(user.uid, profile.id);
+  const threadRef = doc(db, 'threads', threadId);
+
+  const fallbackPhone = extractPhoneFromSyntheticEmail(user.email);
+  const storedDemoMeta = loadPendingPhoneDemoMeta(user.email);
+  const displayName = clampText(
+    storedDemoMeta?.displayName ||
+      user.displayName ||
+      (fallbackPhone ? fallbackPhone : user.email?.split('@')[0]),
+    FIELD_LIMITS.DISPLAY_NAME_MAX,
+    'Client User',
+  );
+  const email = clampText(user.email, FIELD_LIMITS.EMAIL_MAX, 'client@user.local');
+  const finalPhone = clampText(storedDemoMeta?.phone || fallbackPhone, FIELD_LIMITS.PHONE_MAX);
+  const finalAddress = clampText(storedDemoMeta?.address, FIELD_LIMITS.ADDRESS_MAX);
+
+  try {
+    const snap = await getDoc(threadRef);
+    if (!snap.exists()) {
+      const greetingText = clampText(
+        profile.greetingMessage || settings.greetingMessage,
+        FIELD_LIMITS.GREETING_MAX,
+        'স্বাগতম! আপনার সাথে কথা বলতে আমি অপেক্ষা করছি।',
+      );
+      const batch = writeBatch(db);
+      batch.set(threadRef, {
+        clientId: user.uid,
+        profileId: profile.id,
+        clientName: displayName,
+        clientEmail: email,
+        clientPhotoURL: isSafeAvatarUrl(clientPhotoURL) ? clientPhotoURL : '',
+        ...(finalPhone ? { clientPhone: finalPhone } : {}),
+        ...(finalAddress ? { clientAddress: finalAddress } : {}),
+        lastMessageText: clampText(greetingText, FIELD_LIMITS.THREAD_PREVIEW_MAX),
+        lastMessageSender: 'system',
+        lastMessageAt: serverTimestamp(),
+        unreadByAdmin: 0,
+        unreadByClient: 1,
+        status: 'open',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (greetingText) {
+        const welcomeMsgRef = doc(collection(db, 'threads', threadId, 'messages'));
+        batch.set(welcomeMsgRef, {
+          threadId,
+          senderId: user.uid,
+          senderRole: 'system',
+          senderName: clampText(profile.name, FIELD_LIMITS.DISPLAY_NAME_MAX, settings.pageName),
+          messageType: 'text',
+          text: greetingText,
+          mediaUrl: '',
+          mediaMimeType: '',
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+    }
+  } catch {
+    // Allow view retry if transient network issue
+  }
+
+  return threadId;
 }
 
 export async function ensureUserAndThread(
@@ -221,10 +982,17 @@ export async function ensureUserAndThread(
   }
 
   if (isAdminUser) {
-    await Promise.all([
+    const seedResults = await Promise.allSettled([
       ensurePublicSettingsInitialized(user),
       ensureSponsoredLinksInitialized(user),
+      ensureBillingSettingsInitialized(user),
+      ensureDefaultGirlProfilesInitialized(user),
     ]);
+    seedResults.forEach((result) => {
+      if (result.status === 'rejected') {
+        console.warn('Admin seed initializer skipped:', result.reason);
+      }
+    });
     return activePhotoURL;
   }
 
@@ -233,22 +1001,30 @@ export async function ensureUserAndThread(
   try {
     const threadSnap = await getDoc(threadRef);
     if (!threadSnap.exists()) {
-      let greetingText = '';
-      let pageName = DEFAULT_PAGE_SETTINGS.pageName;
+      let greetingText = DEFAULT_GIRL_PROFILES[0].greetingMessage;
+      let pageName = DEFAULT_GIRL_PROFILES[0].name;
       try {
-        const settingsSnap = await getDoc(doc(db, 'settings', 'public'));
-        if (settingsSnap.exists()) {
+        const [settingsSnap, tumpaSnap] = await Promise.all([
+          getDoc(doc(db, 'settings', 'public')),
+          getDoc(doc(db, 'girlProfiles', 'tumpa')),
+        ]);
+        if (tumpaSnap.exists()) {
+          const tp = tumpaSnap.data() as Partial<GirlProfile>;
+          greetingText = clampText(tp.greetingMessage, FIELD_LIMITS.GREETING_MAX, greetingText);
+          pageName = clampText(tp.name, 80, pageName);
+        } else if (settingsSnap.exists()) {
           const s = settingsSnap.data() as Partial<PublicPageSettings>;
-          greetingText = clampText(s.greetingMessage, FIELD_LIMITS.GREETING_MAX);
+          greetingText = clampText(s.greetingMessage, FIELD_LIMITS.GREETING_MAX, greetingText);
           pageName = clampText(s.pageName, FIELD_LIMITS.PAGE_NAME_MAX, pageName);
         }
       } catch {
-        greetingText = '';
+        // Use defaults
       }
 
       const batch = writeBatch(db);
       batch.set(threadRef, {
         clientId: uid,
+        profileId: 'tumpa',
         clientName: finalDisplayName,
         clientEmail: email,
         clientPhotoURL: activePhotoURL,
@@ -350,11 +1126,26 @@ export async function updateUserProfilePhoto(params: {
   }
 
   try {
-    await updateDoc(doc(db, 'threads', user.uid), {
-      clientName: displayName,
-      clientPhotoURL: cleanPhoto,
-      updatedAt: serverTimestamp(),
-    });
+    const snap = await getDocs(
+      query(collection(db, 'threads'), where('clientId', '==', user.uid)),
+    );
+    if (!snap.empty) {
+      const batch = writeBatch(db);
+      snap.docs.forEach((threadDoc) => {
+        batch.update(threadDoc.ref, {
+          clientName: displayName,
+          clientPhotoURL: cleanPhoto,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    } else {
+      await updateDoc(doc(db, 'threads', user.uid), {
+        clientName: displayName,
+        clientPhotoURL: cleanPhoto,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `threads/${user.uid}`);
   }
@@ -362,6 +1153,7 @@ export async function updateUserProfilePhoto(params: {
 
 export async function sendMessageAtomic(params: {
   threadId: string;
+  profileId?: string;
   sender: User;
   senderRole: SenderRole;
   text: string;
@@ -375,6 +1167,7 @@ export async function sendMessageAtomic(params: {
 }): Promise<void> {
   const {
     threadId,
+    profileId,
     sender,
     senderRole,
     text,
@@ -440,11 +1233,17 @@ export async function sendMessageAtomic(params: {
       ? senderPhotoOverride
       : clampText(sender.photoURL, FIELD_LIMITS.PHOTO_URL_MAX, '');
   const resolvedPhoto = isSafeAvatarUrl(rawPhoto) ? rawPhoto : '';
+  const derivedProfileId =
+    profileId ||
+    (threadId.includes('__') ? threadId.slice(threadId.indexOf('__') + 2) : 'tumpa');
+  const ownerClientId =
+    senderRole === 'client' ? sender.uid : threadId.split('__')[0] || threadId;
 
   if (!resolvedThreadExists) {
     const email = clampText(sender.email, FIELD_LIMITS.EMAIL_MAX, 'client@user.local');
     batch.set(threadRef, {
-      clientId: threadId,
+      clientId: ownerClientId,
+      profileId: derivedProfileId,
       clientName: senderName,
       clientEmail: email,
       clientPhotoURL: resolvedPhoto,
@@ -463,6 +1262,7 @@ export async function sendMessageAtomic(params: {
     });
   } else if (senderRole === 'client') {
     batch.update(threadRef, {
+      profileId: derivedProfileId,
       clientName: senderName,
       clientPhotoURL: resolvedPhoto,
       lastMessageText: previewText,
@@ -570,12 +1370,17 @@ export async function requestAiPersonaReply(params: {
   user: User;
   threadId: string;
   clientName: string;
+  profileName?: string;
+  profileTagline?: string;
+  profileDescription?: string;
+  profileCustomPrompt?: string;
   messages: Array<{
     role: 'client' | 'assistant';
     text: string;
     messageType?: MessageType;
     replyToText?: string;
     replyToSenderRole?: string;
+    replyToSenderName?: string;
     replyToMessageType?: MessageType;
   }>;
   customPersonaNotes?: string;
@@ -588,6 +1393,10 @@ export async function requestAiPersonaReply(params: {
     user,
     threadId,
     clientName,
+    profileName,
+    profileTagline,
+    profileDescription,
+    profileCustomPrompt,
     messages,
     customPersonaNotes,
     replyStage,
@@ -619,6 +1428,10 @@ export async function requestAiPersonaReply(params: {
   const payload = JSON.stringify({
     threadId,
     clientName,
+    profileName: profileName ?? '',
+    profileTagline: profileTagline ?? '',
+    profileDescription: profileDescription ?? '',
+    profileCustomPrompt: profileCustomPrompt ?? '',
     customPersonaNotes: customPersonaNotes ?? '',
     ...(replyStage ? { replyStage } : {}),
     ...(typeof knownDays === 'number' && Number.isFinite(knownDays)
@@ -775,27 +1588,43 @@ export async function requestAiPersonaReply(params: {
 
 export async function sendOfflineAutoReplyIfPossible(params: {
   user: User;
+  threadId?: string;
+  profileId?: string;
   settings: PublicPageSettings;
   clientPhotoURL: string;
+  offlineReplyOverride?: string;
+  senderNameOverride?: string;
 }): Promise<void> {
-  const { user, settings, clientPhotoURL } = params;
+  const {
+    user,
+    threadId = user.uid,
+    profileId,
+    settings,
+    clientPhotoURL,
+    offlineReplyOverride,
+    senderNameOverride,
+  } = params;
   try {
-    const settingsSnap = await getDoc(doc(db, 'settings', 'public'));
-    if (!settingsSnap.exists()) return;
-    const remoteSettings = settingsSnap.data() as Partial<PublicPageSettings>;
-    if (!remoteSettings.offlineAutoReply) return;
-    const replyText = clampText(remoteSettings.offlineAutoReply, FIELD_LIMITS.OFFLINE_REPLY_MAX);
+    let replyText = clampText(offlineReplyOverride, FIELD_LIMITS.OFFLINE_REPLY_MAX);
+    if (!replyText) {
+      const settingsSnap = await getDoc(doc(db, 'settings', 'public'));
+      if (settingsSnap.exists()) {
+        const remoteSettings = settingsSnap.data() as Partial<PublicPageSettings>;
+        replyText = clampText(remoteSettings.offlineAutoReply, FIELD_LIMITS.OFFLINE_REPLY_MAX);
+      }
+    }
     if (!replyText) return;
 
     await sendMessageAtomic({
-      threadId: user.uid,
+      threadId,
+      profileId,
       sender: user,
       senderRole: 'system',
       text: replyText,
       messageType: 'text',
       threadExists: true,
       senderPhotoOverride: clientPhotoURL,
-      senderNameOverride: settings.pageName,
+      senderNameOverride: senderNameOverride || settings.pageName,
     });
   } catch {
     // Non-blocking retention auto-reply: never fail the client's sent message
@@ -871,7 +1700,6 @@ export async function deleteChatMessage(params: {
 
   if (!isLatestMessage) return;
 
-  const threadPath = `threads/${threadId}`;
   try {
     await updateDoc(doc(db, 'threads', threadId), {
       lastMessageText: remainingLatest ? getMessagePreviewText(remainingLatest) : '',
@@ -928,11 +1756,6 @@ export const MESSAGE_RETENTION_MINUTES = 60;
 export const MESSAGE_RETENTION_MS = MESSAGE_RETENTION_MINUTES * 60 * 1000;
 export const KEEP_RECENT_MESSAGES = 4;
 
-/**
- * Deletes messages in a thread older than 60 minutes while always keeping
- * the latest 4 messages intact. Non-blocking so background pruning never
- * disrupts live messaging.
- */
 export async function cleanupExpiredThreadMessages(threadId: string): Promise<number> {
   if (!threadId) return 0;
   try {

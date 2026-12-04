@@ -17,12 +17,16 @@ interface TimedAdsterraOverlayProps {
   enabled: boolean;
   lang: Language;
   romanticMode?: boolean;
+  onPopupShown?: () => void;
+  onOfferClick?: () => void;
 }
 
 export const TimedAdsterraOverlay: React.FC<TimedAdsterraOverlayProps> = ({
   enabled,
   lang,
   romanticMode = true,
+  onPopupShown,
+  onOfferClick,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState(1);
@@ -82,11 +86,12 @@ export const TimedAdsterraOverlay: React.FC<TimedAdsterraOverlayProps> = ({
     timerRef.current = window.setTimeout(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         setIsOpen(true);
+        onPopupShown?.();
       }
     }, waitMs);
 
     return () => clearTimer();
-  }, [enabled, isOpen, isPageVisible, step, clearTimer]);
+  }, [enabled, isOpen, isPageVisible, step, clearTimer, onPopupShown]);
 
   const handleClose = () => {
     setIsOpen(false);
@@ -100,7 +105,7 @@ export const TimedAdsterraOverlay: React.FC<TimedAdsterraOverlayProps> = ({
       className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
-      aria-label={lang === 'bn' ? 'স্পন্সরড বিজ্ঞাপন' : 'Sponsored advertisement'}
+      aria-label={lang === 'bn' ? 'স্পন্সরড বিজ্ঞাপন' : 'Sponsored biggyapon'}
       onClick={handleClose}
     >
       <div
@@ -121,7 +126,7 @@ export const TimedAdsterraOverlay: React.FC<TimedAdsterraOverlayProps> = ({
           <button
             type="button"
             onClick={handleClose}
-            aria-label={lang === 'bn' ? 'বিজ্ঞাপন বন্ধ করুন' : 'Close advertisement'}
+            aria-label={lang === 'bn' ? 'বিজ্ঞাপন বন্ধ করুন' : 'Biggyapon bondho korun'}
             className="min-w-[38px] min-h-[38px] -mr-1.5 rounded-full flex items-center justify-center text-slate-600 hover:text-slate-950 hover:bg-slate-200/70 active:scale-95 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -143,19 +148,20 @@ export const TimedAdsterraOverlay: React.FC<TimedAdsterraOverlayProps> = ({
               onClick={handleClose}
               className="flex-1 min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
             >
-              {lang === 'bn' ? 'কেটে দিন (✕)' : 'Close (✕)'}
+              {lang === 'bn' ? 'কেটে দিন (✕)' : 'Kete din (✕)'}
             </button>
             <a
               href={SMARTLINK_URL}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => onOfferClick?.()}
               className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white rounded-xl transition-opacity hover:opacity-95 ${
                 romanticMode
                   ? 'bg-gradient-to-r from-[#E11D48] via-[#DB2777] to-[#7C3AED]'
                   : 'bg-[#0084FF]'
               }`}
             >
-              <span>{lang === 'bn' ? 'বিস্তারিত দেখুন' : 'Visit Offer'}</span>
+              <span>{lang === 'bn' ? 'বিস্তারিত দেখুন' : 'Bistarito dekhun'}</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </a>
           </div>

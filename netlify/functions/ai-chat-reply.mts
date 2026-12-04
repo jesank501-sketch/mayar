@@ -8,6 +8,7 @@ import {
   type FirebaseAppletConfig,
   generateTumpaChatReply,
   isAllowedClientCaller,
+  isThreadOwnedByCaller,
   normalizeChatTurns,
   parseTumpaReplyStage,
   resolveGeminiErrorPayload,
@@ -66,6 +67,10 @@ export default async (req: Request): Promise<Response> => {
     const body = (await req.json().catch(() => null)) as {
       threadId?: unknown;
       clientName?: unknown;
+      profileName?: unknown;
+      profileTagline?: unknown;
+      profileDescription?: unknown;
+      profileCustomPrompt?: unknown;
       customPersonaNotes?: unknown;
       replyStage?: unknown;
       knownDays?: unknown;
@@ -78,7 +83,7 @@ export default async (req: Request): Promise<Response> => {
       return jsonResponse(400, { error: 'Invalid thread identifier' });
     }
 
-    if (threadId !== caller.uid) {
+    if (!isThreadOwnedByCaller(threadId, caller.uid)) {
       const isBootstrappedAdmin =
         caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
       const isAllowedAdmin =
@@ -94,7 +99,8 @@ export default async (req: Request): Promise<Response> => {
       return jsonResponse(400, { error: 'Conversation messages are required' });
     }
 
-    const normalizedTurns = normalizeChatTurns(rawMessages);
+    const profileName = typeof body?.profileName === 'string' ? body.profileName : '';
+    const normalizedTurns = normalizeChatTurns(rawMessages, profileName);
     if (
       normalizedTurns.length === 0 ||
       normalizedTurns[normalizedTurns.length - 1].role !== 'user'
@@ -121,6 +127,12 @@ export default async (req: Request): Promise<Response> => {
       apiKeys,
       threadId,
       clientName: typeof body?.clientName === 'string' ? body.clientName : '',
+      profileName,
+      profileTagline: typeof body?.profileTagline === 'string' ? body.profileTagline : '',
+      profileDescription:
+        typeof body?.profileDescription === 'string' ? body.profileDescription : '',
+      profileCustomPrompt:
+        typeof body?.profileCustomPrompt === 'string' ? body.profileCustomPrompt : '',
       customPersonaNotes:
         typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
       replyStage: parseTumpaReplyStage(body?.replyStage),

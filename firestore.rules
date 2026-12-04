@@ -20,6 +20,7 @@ service cloud.firestore {
         url == ''
         || url.matches('^https://.*')
         || url.matches('^/src/assets/.*')
+        || url.matches('^/assets/.*')
         || url.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
       );
     }
@@ -76,6 +77,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isThreadOwner(threadId) {
+      return isSignedIn() && (
+        request.auth.uid == threadId
+        || threadId.matches('^' + request.auth.uid + '__[a-zA-Z0-9_\\-]+$')
+      );
+    }
+
     // ------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap)
     // ------------------------------------------------------------------
@@ -107,14 +115,16 @@ service cloud.firestore {
           'unreadByAdmin', 'unreadByClient', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'clientId', 'clientName', 'clientEmail', 'clientPhotoURL',
+          'clientId', 'profileId', 'clientName', 'clientHeardName', 'clientEmail', 'clientPhotoURL',
           'clientPhone', 'clientAddress',
           'lastMessageText', 'lastMessageSender', 'lastMessageAt',
           'unreadByAdmin', 'unreadByClient', 'clientLastReadAt', 'adminLastReadAt',
           'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.clientId)
+        && (!('profileId' in data) || (data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 64 && data.profileId.matches('^[a-zA-Z0-9_\\-]+$')))
         && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 100
+        && (!('clientHeardName' in data) || (data.clientHeardName is string && data.clientHeardName.size() <= 100))
         && data.clientEmail is string && data.clientEmail.size() >= 3 && data.clientEmail.size() <= 150
         && isValidAvatarUrl(data.clientPhotoURL)
         && (!('clientPhone' in data) || (data.clientPhone is string && data.clientPhone.size() <= 20))
@@ -255,6 +265,72 @@ service cloud.firestore {
         && isValidId(data.updatedBy);
     }
 
+    function isValidBillingSettings(data) {
+      return data.keys().hasAll(['premiumFeeBdt', 'callLocked', 'comingSoonMessage', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['premiumFeeBdt', 'callLocked', 'comingSoonMessage', 'updatedAt', 'updatedBy'])
+        && data.premiumFeeBdt is int
+        && data.premiumFeeBdt >= 0
+        && data.premiumFeeBdt <= 100000
+        && data.callLocked is bool
+        && data.comingSoonMessage is string && data.comingSoonMessage.size() >= 1 && data.comingSoonMessage.size() <= 300
+        && data.updatedAt is timestamp
+        && isValidId(data.updatedBy);
+    }
+
+    function isValidGirlProfile(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'tagline', 'description', 'avatarURL',
+          'isOnline', 'aiAutoReplyEnabled', 'isDefault',
+          'greetingMessage', 'offlineAutoReply', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'tagline', 'description', 'avatarURL',
+          'isOnline', 'aiAutoReplyEnabled', 'isDefault',
+          'greetingMessage', 'offlineAutoReply', 'aiCustomPrompt', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.tagline is string && data.tagline.size() >= 1 && data.tagline.size() <= 160
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 500
+        && isValidAvatarUrl(data.avatarURL)
+        && data.isOnline is bool
+        && data.aiAutoReplyEnabled is bool
+        && data.isDefault is bool
+        && data.greetingMessage is string && data.greetingMessage.size() >= 1 && data.greetingMessage.size() <= 500
+        && data.offlineAutoReply is string && data.offlineAutoReply.size() >= 1 && data.offlineAutoReply.size() <= 500
+        && (!('aiCustomPrompt' in data) || (data.aiCustomPrompt is string && data.aiCustomPrompt.size() <= 1500))
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.updatedBy);
+    }
+
+    function isValidUserActivityDaily(data) {
+      return data.keys().hasAll([
+          'userId', 'dateKey', 'activeSeconds', 'bannerImpressions',
+          'popupImpressions', 'linkClicks', 'activeProfileIds', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'dateKey', 'activeSeconds', 'bannerImpressions',
+          'popupImpressions', 'linkClicks', 'activeProfileIds', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.dateKey is string && data.dateKey.size() == 8 && data.dateKey.matches('^[0-9]{8}$')
+        && data.activeSeconds is int && data.activeSeconds >= 0 && data.activeSeconds <= 86400
+        && data.bannerImpressions is int && data.bannerImpressions >= 0 && data.bannerImpressions <= 5000
+        && data.popupImpressions is int && data.popupImpressions >= 0 && data.popupImpressions <= 1000
+        && data.linkClicks is int && data.linkClicks >= 0 && data.linkClicks <= 1000
+        && data.activeProfileIds is list && data.activeProfileIds.size() <= 20
+        && (data.activeProfileIds.size() == 0 || (
+          data.activeProfileIds[0] is string
+          && data.activeProfileIds[0].size() >= 1
+          && data.activeProfileIds[0].size() <= 64
+        ))
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserLinkState(data) {
       return data.keys().hasAll([
           'userId', 'messagesSinceLink', 'cycleCount',
@@ -334,15 +410,77 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // /threads/{threadId} - Private 1-to-1 client-admin thread header
+    // /girlProfiles/{profileId} - Publicly readable female roster; Admin-only write
+    match /girlProfiles/{profileId} {
+      allow get: if isValidId(profileId);
+      allow list: if resource.data.sortOrder >= 0 || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(profileId)
+        && isValidGirlProfile(incoming())
+        && incoming().id == profileId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(profileId)
+        && isValidGirlProfile(incoming())
+        && (
+          ('id' in existing() && incoming().id == existing().id)
+          || (!('id' in existing()) && incoming().id == profileId)
+        )
+        && (
+          ('isDefault' in existing() && incoming().isDefault == existing().isDefault)
+          || !('isDefault' in existing())
+        )
+        && (
+          ('createdAt' in existing() && incoming().createdAt == existing().createdAt)
+          || (!('createdAt' in existing()) && incoming().createdAt == request.time)
+        )
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'id', 'name', 'tagline', 'description', 'avatarURL',
+          'isOnline', 'aiAutoReplyEnabled', 'isDefault', 'greetingMessage',
+          'offlineAutoReply', 'aiCustomPrompt', 'sortOrder', 'createdAt', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isAdmin() && isValidId(profileId) && ('isDefault' in existing() && existing().isDefault == false);
+    }
+
+    // /userActivityDaily/{recordId} - Per-user daily engagement & ad metrics
+    match /userActivityDaily/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        recordId.matches('^' + request.auth.uid + '_[0-9]{8}$') || isAdmin()
+      );
+      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isVerifiedClient()
+        && isValidId(recordId)
+        && isValidUserActivityDaily(incoming())
+        && incoming().userId == request.auth.uid
+        && recordId == request.auth.uid + '_' + incoming().dateKey
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedClient()
+        && isValidId(recordId)
+        && isValidUserActivityDaily(incoming())
+        && incoming().userId == existing().userId
+        && incoming().dateKey == existing().dateKey
+        && incoming().userId == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeSeconds', 'bannerImpressions', 'popupImpressions',
+          'linkClicks', 'activeProfileIds', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // /threads/{threadId} - Private 1-to-1 client-admin thread header (supports UID and UID__profileId)
     match /threads/{threadId} {
-      allow get: if isSignedIn() && isValidId(threadId) && (isOwner(threadId) || isAdmin());
+      allow get: if isSignedIn() && isValidId(threadId) && (isThreadOwner(threadId) || isAdmin());
       allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.clientId == request.auth.uid);
       allow create: if isVerifiedClient()
         && isValidId(threadId)
         && isValidChatThread(incoming())
-        && (isOwner(threadId) || isAdmin())
-        && incoming().clientId == threadId
+        && (isThreadOwner(threadId) || isAdmin())
+        && incoming().clientId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().lastMessageAt == request.time;
@@ -372,10 +510,10 @@ service cloud.firestore {
           ))
           ||
           // Tier 2: Client owner actions
-          (isOwner(threadId) && (
+          (isThreadOwner(threadId) && existing().clientId == request.auth.uid && (
             // Action: Client sends a message (or triggers system auto-reply)
             (incoming().diff(existing()).affectedKeys().hasOnly([
-              'clientName', 'clientPhotoURL', 'clientPhone', 'clientAddress',
+              'profileId', 'clientName', 'clientHeardName', 'clientPhotoURL', 'clientPhone', 'clientAddress',
               'lastMessageText', 'lastMessageSender',
               'lastMessageAt', 'unreadByAdmin', 'clientLastReadAt', 'status', 'updatedAt'
             ])
@@ -390,8 +528,8 @@ service cloud.firestore {
               && incoming().unreadByClient == 0
               && (!('clientLastReadAt' in incoming().diff(existing()).affectedKeys()) || incoming().clientLastReadAt == request.time))
             ||
-            // Action: Client updates profile photo, display name, phone, or address
-            incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhotoURL', 'clientPhone', 'clientAddress', 'updatedAt'])
+            // Action: Client updates profile photo, display name, heard name, phone, or address
+            incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientHeardName', 'clientPhotoURL', 'clientPhone', 'clientAddress', 'updatedAt'])
           ))
         );
       allow delete: if isAdmin() && isValidId(threadId);
@@ -399,9 +537,9 @@ service cloud.firestore {
       // /threads/{threadId}/messages/{messageId}
       match /messages/{messageId} {
         allow get: if isSignedIn() && isValidId(threadId) && isValidId(messageId) && (
-          isOwner(threadId) || isAdmin()
+          isThreadOwner(threadId) || isAdmin()
         );
-        allow list: if isSignedIn() && (isOwner(threadId) || isAdmin());
+        allow list: if isSignedIn() && (isThreadOwner(threadId) || isAdmin());
         allow create: if isVerifiedClient()
           && isValidId(threadId)
           && isValidId(messageId)
@@ -411,10 +549,10 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && getAfter(/databases/$(database)/documents/threads/$(threadId)).data.updatedAt == request.time
           && (
-            (isOwner(threadId) && incoming().senderRole == 'client')
+            (isThreadOwner(threadId) && incoming().senderRole == 'client')
             || (isAdmin() && incoming().senderRole == 'admin')
             || (
-              isOwner(threadId)
+              isThreadOwner(threadId)
               && incoming().senderRole == 'system'
               && incoming().messageType == 'text'
               && incoming().mediaUrl == ''
@@ -436,7 +574,7 @@ service cloud.firestore {
           isAdmin()
           || (
             isVerifiedClient()
-            && isOwner(threadId)
+            && isThreadOwner(threadId)
             && resource.data.createdAt is timestamp
             && resource.data.createdAt + duration.value(59, 'm') <= request.time
           )
@@ -446,9 +584,9 @@ service cloud.firestore {
       // /threads/{threadId}/mediaAssets/{mediaId}
       match /mediaAssets/{mediaId} {
         allow get: if isSignedIn() && isValidId(threadId) && isValidId(mediaId) && (
-          isOwner(threadId) || isAdmin()
+          isThreadOwner(threadId) || isAdmin()
         );
-        allow list: if isSignedIn() && (isOwner(threadId) || isAdmin());
+        allow list: if isSignedIn() && (isThreadOwner(threadId) || isAdmin());
         allow create: if isVerifiedClient()
           && isValidId(threadId)
           && isValidId(mediaId)
@@ -456,13 +594,13 @@ service cloud.firestore {
           && incoming().threadId == threadId
           && incoming().uploaderId == request.auth.uid
           && incoming().createdAt == request.time
-          && (isOwner(threadId) || isAdmin());
+          && (isThreadOwner(threadId) || isAdmin());
         allow update: if false;
         allow delete: if isValidId(threadId) && isValidId(mediaId) && (
           isAdmin()
           || (
             isVerifiedClient()
-            && isOwner(threadId)
+            && isThreadOwner(threadId)
             && (
               resource.data.uploaderId == request.auth.uid
               || (
@@ -476,9 +614,9 @@ service cloud.firestore {
         // /threads/{threadId}/mediaAssets/{mediaId}/chunks/{chunkId}
         match /chunks/{chunkId} {
           allow get: if isSignedIn() && isValidId(threadId) && isValidId(mediaId) && isValidId(chunkId) && (
-            isOwner(threadId) || isAdmin()
+            isThreadOwner(threadId) || isAdmin()
           );
-          allow list: if isSignedIn() && (isOwner(threadId) || isAdmin());
+          allow list: if isSignedIn() && (isThreadOwner(threadId) || isAdmin());
           allow create: if isVerifiedClient()
             && isValidId(threadId)
             && isValidId(mediaId)
@@ -488,14 +626,14 @@ service cloud.firestore {
             && incoming().mediaId == mediaId
             && incoming().uploaderId == request.auth.uid
             && incoming().createdAt == request.time
-            && (isOwner(threadId) || isAdmin())
+            && (isThreadOwner(threadId) || isAdmin())
             && get(/databases/$(database)/documents/threads/$(threadId)/mediaAssets/$(mediaId)).data.uploaderId == request.auth.uid;
           allow update: if false;
           allow delete: if isValidId(threadId) && isValidId(mediaId) && isValidId(chunkId) && (
             isAdmin()
             || (
               isVerifiedClient()
-              && isOwner(threadId)
+              && isThreadOwner(threadId)
               && (
                 resource.data.uploaderId == request.auth.uid
                 || (
@@ -529,9 +667,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(broadcastId);
     }
 
-    // /settings/{settingId} - Public page config ('public') & rotating link config ('links')
+    // /settings/{settingId} - Public page config ('public'), rotating links ('links'), & fee settings ('billing')
     match /settings/{settingId} {
-      allow get: if settingId == 'public' || (settingId == 'links' && isSignedIn());
+      allow get: if settingId == 'public' || settingId == 'billing' || (settingId == 'links' && isSignedIn());
       allow list: if false;
       allow create: if isAdmin() && (
         (settingId == 'public'
@@ -541,6 +679,11 @@ service cloud.firestore {
         ||
         (settingId == 'links'
           && isValidSponsoredLinksConfig(incoming())
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time)
+        ||
+        (settingId == 'billing'
+          && isValidBillingSettings(incoming())
           && incoming().updatedBy == request.auth.uid
           && incoming().updatedAt == request.time)
       );
@@ -562,6 +705,14 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'enabled', 'messagesBeforeLink', 'minStaySeconds', 'links', 'updatedAt', 'updatedBy'
+          ]))
+        ||
+        (settingId == 'billing'
+          && isValidBillingSettings(incoming())
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'premiumFeeBdt', 'callLocked', 'comingSoonMessage', 'updatedAt', 'updatedBy'
           ]))
       );
       allow delete: if false;

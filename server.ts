@@ -16,7 +16,9 @@ import {
   type FirebaseAppletConfig,
   generateTumpaChatReply,
   isAllowedClientCaller,
+  isBootstrappedAdminEmail,
   isModelNotFoundOrUnsupportedError,
+  isThreadOwnedByCaller,
   normalizeChatTurns,
   parseTumpaReplyStage,
   resolveGeminiErrorPayload,
@@ -598,9 +600,9 @@ async function startServer(): Promise<void> {
           return;
         }
 
-        const isOwner = threadId === caller.uid;
+        const isOwner = isThreadOwnedByCaller(threadId, caller.uid);
         const isBootstrappedAdmin =
-          caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+          isBootstrappedAdminEmail(caller.email) && caller.emailVerified;
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
 
@@ -698,9 +700,9 @@ async function startServer(): Promise<void> {
           return;
         }
 
-        const isOwner = threadId === caller.uid;
+        const isOwner = isThreadOwnedByCaller(threadId, caller.uid);
         const isBootstrappedAdmin =
-          caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+          isBootstrappedAdminEmail(caller.email) && caller.emailVerified;
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isOwner && !isAllowedAdmin) {
@@ -824,7 +826,7 @@ async function startServer(): Promise<void> {
         }
 
         const isBootstrappedAdmin =
-          caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+          isBootstrappedAdminEmail(caller.email) && caller.emailVerified;
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isAllowedAdmin) {
@@ -923,6 +925,10 @@ async function startServer(): Promise<void> {
         const body = req.body as {
           threadId?: unknown;
           clientName?: unknown;
+          profileName?: unknown;
+          profileTagline?: unknown;
+          profileDescription?: unknown;
+          profileCustomPrompt?: unknown;
           customPersonaNotes?: unknown;
           replyStage?: unknown;
           knownDays?: unknown;
@@ -936,9 +942,9 @@ async function startServer(): Promise<void> {
           return;
         }
 
-        if (threadId !== caller.uid) {
+        if (!isThreadOwnedByCaller(threadId, caller.uid)) {
           const isBootstrappedAdmin =
-            caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+            isBootstrappedAdminEmail(caller.email) && caller.emailVerified;
           const isAllowedAdmin =
             isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
           if (!isAllowedAdmin) {
@@ -953,7 +959,8 @@ async function startServer(): Promise<void> {
           return;
         }
 
-        const normalizedTurns = normalizeChatTurns(rawMessages);
+        const profileName = typeof body?.profileName === 'string' ? body.profileName : '';
+        const normalizedTurns = normalizeChatTurns(rawMessages, profileName);
         if (
           normalizedTurns.length === 0 ||
           normalizedTurns[normalizedTurns.length - 1].role !== 'user'
@@ -979,6 +986,12 @@ async function startServer(): Promise<void> {
           apiKeys,
           threadId,
           clientName: typeof body?.clientName === 'string' ? body.clientName : '',
+          profileName,
+          profileTagline: typeof body?.profileTagline === 'string' ? body.profileTagline : '',
+          profileDescription:
+            typeof body?.profileDescription === 'string' ? body.profileDescription : '',
+          profileCustomPrompt:
+            typeof body?.profileCustomPrompt === 'string' ? body.profileCustomPrompt : '',
           customPersonaNotes:
             typeof body?.customPersonaNotes === 'string' ? body.customPersonaNotes : '',
           replyStage: parseTumpaReplyStage(body?.replyStage),
@@ -1010,7 +1023,7 @@ async function startServer(): Promise<void> {
         }
 
         const isBootstrappedAdmin =
-          caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+          isBootstrappedAdminEmail(caller.email) && caller.emailVerified;
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isAllowedAdmin) {
@@ -1148,7 +1161,7 @@ async function startServer(): Promise<void> {
         }
 
         const isBootstrappedAdmin =
-          caller.email === BOOTSTRAPPED_ADMIN_EMAIL && caller.emailVerified;
+          isBootstrappedAdminEmail(caller.email) && caller.emailVerified;
         const isAllowedAdmin =
           isBootstrappedAdmin || (await checkAdminDocWithToken(caller.uid, token));
         if (!isAllowedAdmin) {
@@ -1375,7 +1388,9 @@ async function startServer(): Promise<void> {
     const origin = `${proto}://${host}`;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`);
+    res.send(
+      `User-agent: *\nAllow: /\nAllow: /about-us\nAllow: /contact-us\nAllow: /privacy-policy\nAllow: /disclaimer\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`,
+    );
   });
 
   app.get('/sitemap.xml', (req: Request, res: Response) => {
@@ -1383,10 +1398,23 @@ async function startServer(): Promise<void> {
     const host = req.get('host') || 'localhost:3000';
     const origin = `${proto}://${host}`;
     const lastmod = new Date().toISOString().split('T')[0];
+    const urls = [
+      { path: '/', changefreq: 'daily', priority: '1.0' },
+      { path: '/about-us', changefreq: 'weekly', priority: '0.8' },
+      { path: '/contact-us', changefreq: 'weekly', priority: '0.8' },
+      { path: '/privacy-policy', changefreq: 'monthly', priority: '0.7' },
+      { path: '/disclaimer', changefreq: 'monthly', priority: '0.7' },
+    ];
+    const urlNodes = urls
+      .map(
+        (entry) =>
+          `  <url>\n    <loc>${origin}${entry.path}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`,
+      )
+      .join('\n');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`,
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlNodes}\n</urlset>\n`,
     );
   });
 

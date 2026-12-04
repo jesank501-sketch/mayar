@@ -78,9 +78,19 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "clientName": {
           "type": "string",
           "minLength": 1,
+          "maxLength": 100
+        },
+        "clientHeardName": {
+          "type": "string",
           "maxLength": 100
         },
         "clientEmail": {
@@ -587,6 +597,176 @@
         }
       },
       "required": ["userId", "endpoint", "p256dh", "auth", "vapidPublicKey", "updatedAt"]
+    },
+    "GirlProfile": {
+      "title": "GirlProfile",
+      "description": "Public profile roster entry for female chat personas managed exclusively by Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tagline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "avatarURL": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "aiAutoReplyEnabled": {
+          "type": "boolean"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "greetingMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "offlineAutoReply": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "aiCustomPrompt": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "tagline",
+        "description",
+        "avatarURL",
+        "isOnline",
+        "aiAutoReplyEnabled",
+        "isDefault",
+        "greetingMessage",
+        "offlineAutoReply",
+        "sortOrder",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "BillingFeeSettings": {
+      "title": "BillingFeeSettings",
+      "description": "Admin-configured call lock and premium unlock fee (BDT) settings.",
+      "type": "object",
+      "properties": {
+        "premiumFeeBdt": {
+          "type": "integer"
+        },
+        "callLocked": {
+          "type": "boolean"
+        },
+        "comingSoonMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["premiumFeeBdt", "callLocked", "comingSoonMessage", "updatedAt", "updatedBy"]
+    },
+    "UserActivityDaily": {
+      "title": "UserActivityDaily",
+      "description": "Per-user daily presence duration, active female profiles touched, and ad impression/click counters.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{8}$"
+        },
+        "activeSeconds": {
+          "type": "integer"
+        },
+        "bannerImpressions": {
+          "type": "integer"
+        },
+        "popupImpressions": {
+          "type": "integer"
+        },
+        "linkClicks": {
+          "type": "integer"
+        },
+        "activeProfileIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "activeSeconds",
+        "bannerImpressions",
+        "popupImpressions",
+        "linkClicks",
+        "activeProfileIds",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -600,7 +780,7 @@
     },
     "/threads/{threadId}": {
       "schema": { "$ref": "#/entities/ChatThread" },
-      "description": "Private 1-to-1 client-admin conversation headers keyed by client UID."
+      "description": "Private 1-to-1 client-admin conversation headers keyed by client UID or UID__profileId."
     },
     "/threads/{threadId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
@@ -620,11 +800,19 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/PublicPageSettings" },
-      "description": "Page configuration documents ('public' and 'links')."
+      "description": "Page configuration documents ('public', 'links', and 'billing')."
     },
     "/presence/{presenceId}": {
       "schema": { "$ref": "#/entities/AdminPresence" },
       "description": "Live admin active status (only 'admin' document)."
+    },
+    "/girlProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/GirlProfile" },
+      "description": "Admin-managed female chat roster profiles with online and AI auto-reply flags."
+    },
+    "/userActivityDaily/{recordId}": {
+      "schema": { "$ref": "#/entities/UserActivityDaily" },
+      "description": "Contention-free daily active time and ad analytics keyed by {uid}_{YYYYMMDD}."
     },
     "/linkStates/{userId}": {
       "schema": { "$ref": "#/entities/UserLinkState" },

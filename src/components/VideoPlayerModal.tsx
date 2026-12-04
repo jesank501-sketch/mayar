@@ -237,7 +237,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 onClick={onPickAnotherFile}
                 className="min-h-[36px] px-3 rounded-lg text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 cursor-pointer"
               >
-                {lang === 'bn' ? 'অন্য ভিডিও বাছুন' : 'Change Video'}
+                {lang === 'bn' ? 'অন্য ভিডিও বাছুন' : 'Onno video bachun'}
               </button>
             )}
             {!ytEmbed && !srcUrl.startsWith('blob:') && resolvedUrl && (
@@ -257,7 +257,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label={lang === 'bn' ? 'প্লেয়ার বন্ধ করুন' : 'Close Player'}
+              aria-label={lang === 'bn' ? 'প্লেয়ার বন্ধ করুন' : 'Player bondho korun'}
               className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -281,7 +281,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               <p className="text-xs font-medium">
                 {lang === 'bn'
                   ? `ভিডিও লোড হচ্ছে... ${progress}%`
-                  : `Loading video... ${progress}%`}
+                  : `Video load hochhe... ${progress}%`}
               </p>
             </div>
           ) : resolveError || playbackError || !resolvedUrl ? (
@@ -291,7 +291,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 {resolveError ||
                   (lang === 'bn'
                     ? 'এই ফরম্যাটের ভিডিও সরাসরি ব্রাউজারে প্লে হচ্ছে না। নিচের বাটনে ক্লিক করে ভিডিওটি ফোনে ডাউনলোড করে দেখুন।'
-                    : 'This video codec could not play directly in browser. Download it to watch on your device player.')}
+                    : 'Ei format-er video browser-e direct play hochhe na. Nicher button theke download kore dekhun.')}
               </p>
               {resolvedUrl && !srcUrl.startsWith('blob:') && (
                 <a
@@ -302,7 +302,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
                 >
                   <Download className="w-4 h-4" />
-                  <span>{lang === 'bn' ? 'ভিডিও ডাউনলোড করুন' : 'Download Video'}</span>
+                  <span>{lang === 'bn' ? 'ভিডিও ডাউনলোড করুন' : 'Video Download Korun'}</span>
                 </a>
               )}
             </div>
@@ -330,7 +330,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             <button
               type="button"
               onClick={togglePlay}
-              aria-label={lang === 'bn' ? 'ভিডিও চালান' : 'Play video'}
+              aria-label={lang === 'bn' ? 'ভিডিও চালান' : 'Video chalan'}
               className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-blue-600/90 hover:bg-blue-500 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer"
             >
               <Play className="w-6 h-6 fill-current ml-0.5" />
@@ -441,7 +441,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 placeholder={
                   lang === 'bn'
                     ? 'ভিডিওর সাথে কিছু লিখতে পারেন (ঐচ্ছিক)...'
-                    : 'Add a caption (optional)...'
+                    : 'Videor sathe kichu likhte paren (optional)...'
                 }
                 className="flex-1 min-h-[42px] px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
               />
@@ -452,7 +452,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 onClick={onClose}
                 className="min-h-[42px] px-4 rounded-xl text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
               >
-                {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                {lang === 'bn' ? 'বাতিল' : 'Batil'}
               </button>
               <button
                 type="button"
@@ -461,7 +461,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               >
                 <Send className="w-4 h-4" />
                 <span>
-                  {sendLabel || (lang === 'bn' ? 'ভিডিও পাঠান' : 'Send Video')}
+                  {sendLabel || (lang === 'bn' ? 'ভিডিও পাঠান' : 'Video Pathan')}
                 </span>
               </button>
             </div>
@@ -526,13 +526,13 @@ export const InlineChatVideo: React.FC<InlineChatVideoProps> = ({
             <span className="text-[11px] font-medium">
               {lang === 'bn'
                 ? `ভিডিও লোড হচ্ছে... ${progress}%`
-                : `Loading video... ${progress}%`}
+                : `Video load hochhe... ${progress}%`}
             </span>
           </div>
         ) : error || !resolvedUrl ? (
           <div className="w-full aspect-video flex flex-col items-center justify-center gap-1.5 text-amber-300 px-4 text-center">
             <AlertCircle className="w-5 h-5" />
-            <span className="text-[11px]">{error || 'Video unavailable'}</span>
+            <span className="text-[11px]">{error || 'Video pawa jayni'}</span>
           </div>
         ) : (
           <video
@@ -565,7 +565,7 @@ export const InlineChatVideo: React.FC<InlineChatVideoProps> = ({
             className="inline-flex items-center gap-1 font-semibold hover:underline cursor-pointer"
           >
             <Play className="w-3 h-3 fill-current shrink-0" />
-            <span>{lang === 'bn' ? 'প্লেয়ারে দেখুন' : 'Watch in Player'}</span>
+            <span>{lang === 'bn' ? 'প্লেয়ারে দেখুন' : 'Player-e dekhun'}</span>
           </button>
 
           {!ytEmbed && resolvedUrl && (

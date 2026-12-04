@@ -38,25 +38,25 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
         body:
           lang === 'bn'
             ? 'টেস্ট সফল! এখন থেকে মেসেজ এলেই মোবাইলে নোটিফিকেশন পাবেন।'
-            : 'Notifications active! You will receive alerts whenever messages arrive.',
+            : 'Test sofol! Ekhon theke message elei mobile-e notification paben.',
         tag: 'notif-test-check',
       });
       setStatusFeedback(
         lang === 'bn'
           ? 'নোটিফিকেশন ও ব্যাকগ্রাউন্ড পুশ সফলভাবে সিঙ্ক হয়েছে!'
-          : 'Notifications and background push synced successfully!',
+          : 'Notification o background push sofolbhabe sync hoyeche!',
       );
     } else if (next === 'denied') {
       setStatusFeedback(
         lang === 'bn'
           ? 'ব্রাউজার এখনো নোটিফিকেশন ব্লক করে রেখেছে — উপরে ব্রাউজার সেটিংস (Lock আইকন) থেকে Notifications -> Allow করে পেজটি রিলোড করুন।'
-          : 'Browser still has notifications blocked — tap the Lock icon in the address bar, set Notifications to Allow, then reload.',
+          : 'Browser ekhono notification block kore rekheche — upore browser settings (Lock icon) theke Notifications -> Allow kore page reload korun.',
       );
     } else if (next === 'unsupported') {
       setStatusFeedback(
         lang === 'bn'
           ? 'এই ব্রাউজারে সিস্টেম নোটিফিকেশন সাপোর্ট করে না, তবে চ্যাট খোলা থাকলে সাউন্ড ও ইন-অ্যাপ অ্যালার্ট চালু থাকবে।'
-          : 'System notifications are unsupported in this browser, though sound and in-app alerts remain active.',
+          : 'Ei browser-e system notification support kore na, tobe chat khola thakle sound o in-app alert chalu thakbe.',
       );
     }
   };
@@ -69,14 +69,14 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
         body:
           lang === 'bn'
             ? 'সাউন্ড ও মোবাইল নোটিফিকেশন টেস্ট!'
-            : 'Sound & mobile notification test!',
+            : 'Sound o mobile notification test!',
         tag: `notif-sound-test-${Date.now()}`,
       });
     }
     setStatusFeedback(
       lang === 'bn'
         ? 'সাউন্ড অ্যালার্ট চালু আছে! নতুন মেসেজ এলেই এই টোন বাজবে।'
-        : 'Sound alert is active! This tone will play when a new message arrives.',
+        : 'Sound alert chalu ache! Notun message elei ei tone bajbe.',
     );
   };
 
@@ -107,19 +107,19 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
                 {permission === 'denied'
                   ? lang === 'bn'
                     ? 'নোটিফিকেশন ব্লক করা আছে'
-                    : 'Notifications Blocked'
+                    : 'Notification block kora ache'
                   : permission === 'granted'
                     ? lang === 'bn'
                       ? 'মোবাইল নোটিফিকেশন স্ট্যাটাস'
-                      : 'Notification Status'
+                      : 'Mobile Notification Status'
                     : lang === 'bn'
                       ? 'মোবাইল নোটিফিকেশন চালু করুন'
-                      : 'Enable Mobile Notifications'}
+                      : 'Mobile Notification chalu korun'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {lang === 'bn'
                   ? 'নতুন মেসেজ আসার সাথে সাথে মোবাইলে/ডেস্কটপে অ্যালার্ট পান'
-                  : 'Receive instant alerts whenever a new message arrives'}
+                  : 'Notun message ashar sathe sathe mobile/desktop-e alert pan'}
               </p>
             </div>
           </div>
@@ -127,7 +127,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
           <button
             type="button"
             onClick={onClose}
-            aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+            aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Bondho korun'}
             className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -140,23 +140,23 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               <p className="font-semibold text-slate-900">
                 {lang === 'bn'
                   ? 'কেন ব্রাউজারের পপআপ আসেনি ও কিভাবে চালু করবেন:'
-                  : 'Why the browser prompt stayed hidden & how to enable it:'}
+                  : 'Keno browser popup aseni ebong kibhabe chalu korben:'}
               </p>
               <p>
                 {lang === 'bn'
                   ? '১. আগে "Block" হয়ে থাকায় ব্রাউজার নিজে থেকে আর পপআপ দেয় না। অ্যাড্রেস বারের বামের তালা (Lock) বা ফোনের App Settings -> Notifications চালু করুন।'
-                  : '1. Once blocked, browsers suppress repeat popups. Tap the Lock / Site Settings icon or mobile App Settings -> Notifications.'}
+                  : '1. Age "Block" hoye thakay browser nije theke ar popup dey na. Address bar-er Lock ba phone-er App Settings -> Notifications chalu korun.'}
               </p>
               <p>
                 {lang === 'bn'
                   ? '২. Notifications -> Allow সিলেক্ট করুন এবং নিচের "আবার অনুমতি চেষ্টা করুন" বাটনে ক্লিক করুন।'
-                  : '2. Set Notifications to Allow, then click "Retry Permission" below.'}
+                  : '2. Notifications -> Allow select kore nicher button-e click korun.'}
               </p>
               {isInIframe && (
                 <p className="text-blue-700 font-medium pt-0.5">
                   {lang === 'bn'
                     ? 'টিপস: প্রিভিউ ফ্রেমের ভেতর ব্রাউজার অনেক সময় নোটিফিকেশন আটকে দেয়—সরাসরি ডাউনলোড করা অ্যাপ বা ব্রাউজার ট্যাবে খুললে সহজেই Allow পপআপ আসবে।'
-                    : 'Tip: Embedded frames often block browser notifications — opening the installed app or a direct browser tab allows 1-tap notification prompts.'}
+                    : 'Tips: Preview frame-er bhetor browser onnek somoy notification atke dey — direct browser tab ba app-e khulle sohojei Allow popup asbe.'}
                 </p>
               )}
             </>
@@ -165,23 +165,23 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               <p className="font-semibold text-emerald-800">
                 {lang === 'bn'
                   ? 'ব্রাউজার নোটিফিকেশন পারমিশন: চালু (Allowed)'
-                  : 'Browser Notification Permission: Allowed'}
+                  : 'Browser Notification Permission: Chalu (Allowed)'}
               </p>
               <p>
                 {pushSynced
                   ? lang === 'bn'
                     ? 'ব্যাকগ্রাউন্ড পুশ সার্ভারের সাথে সংযুক্ত আছে। অ্যাপ বন্ধ থাকলেও মেসেজ এলে ফোনে নোটিফিকেশন আসবে।'
-                    : 'Connected to background push server. Notifications will arrive even when the app is closed.'
+                    : 'Background push server-er sathe jukto ache. App bondho thakleo message ele phone-e notification asbe.'
                   : lang === 'bn'
                     ? 'ইন-অ্যাপ অ্যালার্ট চালু আছে। নিচের "পুশ সিঙ্ক করুন" বাটনে ক্লিক করে ব্যাকগ্রাউন্ড পুশ রিফ্রেশ করে নিন (ফোন লক থাকলেও মেসেজ আসার জন্য)।'
-                    : 'In-app alerts are active. Tap "Sync Push" below to refresh background push registration.'}
+                    : 'In-app alert chalu ache. Nicher "Push Sync o Test" button-e click kore background push refresh kore nin.'}
               </p>
             </>
           ) : (
             <p>
               {lang === 'bn'
                 ? 'অ্যাপ বন্ধ বা ফোন লক থাকলেও অ্যাডমিনের মেসেজ পেতে নিচের বাটনে ক্লিক করে ব্রাউজার পপআপে Allow দিন।'
-                : 'Tap the button below and choose Allow so you get instant alerts even when the app is closed.'}
+                : 'App bondho ba phone lock thakleo message pete nicher button-e click kore Allow din.'}
             </p>
           )}
         </div>
@@ -204,14 +204,14 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
               {enabling
                 ? lang === 'bn'
                   ? 'চালু হচ্ছে...'
-                  : 'Enabling...'
+                  : 'Chalu hochhe...'
                 : permission === 'granted'
                   ? lang === 'bn'
                     ? 'পুশ সিঙ্ক ও টেস্ট'
-                    : 'Sync Push & Test'
+                    : 'Push Sync o Test'
                   : lang === 'bn'
                     ? 'নোটিফিকেশন চালু করুন'
-                    : 'Enable Notifications'}
+                    : 'Notification Chalu Korun'}
             </span>
           </button>
 
@@ -221,7 +221,7 @@ export const NotificationPermissionModal: React.FC<NotificationPermissionModalPr
             className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-medium cursor-pointer"
           >
             <Volume2 className="w-4 h-4" />
-            <span>{lang === 'bn' ? 'সাউন্ড টেস্ট করুন' : 'Test Sound'}</span>
+            <span>{lang === 'bn' ? 'সাউন্ড টেস্ট করুন' : 'Sound Test Korun'}</span>
           </button>
         </div>
       </div>

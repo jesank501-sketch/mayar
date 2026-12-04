@@ -14,6 +14,7 @@ import {
   AdsterraNativeBanner,
 } from './AdsterraAds';
 import { Avatar } from './Avatar';
+import { PublicInfoSlug } from './PublicInfoPageView';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const HERO_IMAGE_URL = '/assets/aistudio/images__4__ab53df1c.jpeg';
@@ -51,6 +52,9 @@ interface LandingViewProps {
   onToggleLang: () => void;
   onOpenChatPopup: () => void;
   onSignIn: () => void;
+  onNavigatePage?: (page: PublicInfoSlug) => void;
+  onOpenAdminLogin?: () => void;
+  onBannerImpression?: () => void;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
@@ -64,6 +68,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
   onToggleLang,
   onOpenChatPopup,
   onSignIn,
+  onNavigatePage,
+  onOpenAdminLogin,
+  onBannerImpression,
 }) => {
   const [heroImgLoaded, setHeroImgLoaded] = useState(false);
   const [heroImgError, setHeroImgError] = useState(false);
@@ -89,20 +96,20 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const activeText = showOnline
     ? lang === 'bn'
       ? 'এখন অনলাইনে আছেন · একান্তে কথা বলার জন্য ফ্রি'
-      : 'Online now · Free for a private talk'
+      : 'Ekhon online ache · Ekanto kotha bolar jonno free'
     : adminPresence?.lastSeenAt
       ? lang === 'bn'
         ? `শেষ দেখা ${formatRelativeTime(adminPresence.lastSeenAt, lang)} আগে`
-        : `Last seen ${formatRelativeTime(adminPresence.lastSeenAt, lang)} ago`
+        : `Shesh dekha ${formatRelativeTime(adminPresence.lastSeenAt, lang)} age`
       : lang === 'bn'
         ? 'এখন একটু ব্যস্ত · মেসেজ দিয়ে রাখো'
-        : 'Away for a moment · Leave a message';
+        : 'Ekhon ektu byasto · Message diye rakho';
 
   const heroGreetingQuote =
     lang === 'bn'
       ? settings.greetingMessage ||
         'অনেকক্ষণ ধরে একা একা বসে আছি... চলো একটু নিরিবিলি মনের কথা বলি?'
-      : 'Sitting here quietly on my own... come keep me company for a little while?';
+      : 'Onekkhon dhore eka eka bose achi... cholo ektu niribili moner kotha boli?';
 
   const primaryGradient = romanticMode
     ? 'from-[#E11D48] via-[#DB2777] to-[#7C3AED]'
@@ -147,7 +154,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 romanticMode ? 'hover:text-[#E11D48]' : 'hover:text-[#0084FF]'
               }`}
             >
-              {lang === 'bn' ? 'একান্ত কথা' : 'Intimate Talk'}
+              {lang === 'bn' ? 'একান্ত কথা' : 'Ekanto Kotha'}
             </a>
             <a
               href="#privacy"
@@ -155,7 +162,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 romanticMode ? 'hover:text-[#E11D48]' : 'hover:text-[#0084FF]'
               }`}
             >
-              {lang === 'bn' ? 'গোপনীয়তা' : 'Privacy'}
+              {lang === 'bn' ? 'গোপনীয়তা' : 'Goponiyota'}
             </a>
             <a
               href="#features"
@@ -163,7 +170,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 romanticMode ? 'hover:text-[#E11D48]' : 'hover:text-[#0084FF]'
               }`}
             >
-              {lang === 'bn' ? 'সুবিধাসমূহ' : 'Moments'}
+              {lang === 'bn' ? 'সুবিধাসমূহ' : 'Subidhasomuho'}
             </a>
             <a
               href="#invite"
@@ -171,7 +178,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 romanticMode ? 'hover:text-[#E11D48]' : 'hover:text-[#0084FF]'
               }`}
             >
-              {lang === 'bn' ? 'দেখা ও আড্ডা' : 'Private Date'}
+              {lang === 'bn' ? 'দেখা ও আড্ডা' : 'Dekha o Adda'}
             </a>
             <button
               type="button"
@@ -180,7 +187,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 romanticMode ? 'hover:text-[#E11D48]' : 'hover:text-[#0084FF]'
               }`}
             >
-              {lang === 'bn' ? 'English' : 'বাংলা'}
+              {lang === 'bn' ? 'Banglish' : 'বাংলা'}
             </button>
           </nav>
 
@@ -194,14 +201,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   : 'text-[#65676B] hover:text-[#0084FF]'
               }`}
             >
-              {lang === 'bn' ? 'EN' : 'বাংলা'}
+              {lang === 'bn' ? 'Banglish' : 'বাংলা'}
             </button>
             <button
               type="button"
               onClick={onOpenChatPopup}
               className={`min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r ${primaryGradient} hover:opacity-95 rounded-full transition-opacity whitespace-nowrap shrink-0 cursor-pointer shadow-xs`}
             >
-              {lang === 'bn' ? 'চ্যাট শুরু করো' : 'Chat Now'}
+              {lang === 'bn' ? 'চ্যাট শুরু করো' : 'Chat Shuru Koro'}
             </button>
           </div>
         </div>
@@ -231,7 +238,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>{lang === 'bn' ? 'ঢাকা' : 'Dhaka'}</span>
                 <span aria-hidden="true">·</span>
-                <span>{lang === 'bn' ? 'টেক্সট, ভয়েস ও ভিডিও' : 'Text, Voice & Video'}</span>
+                <span>{lang === 'bn' ? 'টেক্সট, ভয়েস ও ভিডিও' : 'Text, Voice o Video'}</span>
               </div>
 
               <h1
@@ -240,7 +247,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 }`}
                 style={{ textWrap: 'balance' }}
               >
-                {lang === 'bn' ? 'আমার হৃদয়ে প্রবেশ করো' : 'Enter My Heart'}
+                {lang === 'bn' ? 'আমার হৃদয়ে প্রবেশ করো' : 'Amar Hridoye Probesh Koro'}
               </h1>
 
               <p
@@ -250,7 +257,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               >
                 {lang === 'bn'
                   ? 'সারাদিনের ক্লান্তি ও কোলাহল ছেড়ে, যেখানে শুধু তোমার আর আমার নিঃশ্বাস, লাজুক খুনসুটি আর মনের গভীরের না বলা ভালোবাসার গল্পগুলো জমা থাকে—সেই নীরব হৃদয়ের দুয়ার আজ শুধু তোমারই জন্য খোলা।'
-                  : 'Leave the noise of the day behind and step into a quiet corner built only for the two of us—soft whispers, shy smiles, and heartfelt moments waiting just for you.'}
+                  : 'Saradiner klanti ar kolahol chere, jekhane shudhu tomar ar amar moner kotha ar niribili adda joma thake—sei nirob hridoyer duar aj shudhu tomari jonno khola.'}
               </p>
 
               {authError && (
@@ -278,10 +285,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     {isSigningIn
                       ? lang === 'bn'
                         ? 'প্রবেশ হচ্ছে...'
-                        : 'Connecting...'
+                        : 'Probesh hocche...'
                       : lang === 'bn'
                         ? 'Google দিয়ে সাইন ইন করো'
-                        : 'Sign in with Google'}
+                        : 'Google diye Sign In koro'}
                   </span>
                   <ArrowRight
                     className={`w-4 h-4 shrink-0 ${
@@ -290,6 +297,17 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   />
                 </button>
                 <PWAInstallButton lang={lang} variant="primary" />
+                <button
+                  type="button"
+                  onClick={onOpenChatPopup}
+                  className={`w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-2xl border transition-colors cursor-pointer ${
+                    romanticMode
+                      ? 'text-[#BE123C] bg-[#FFF5F7] border-rose-200 hover:bg-rose-100/70'
+                      : 'text-[#0084FF] bg-blue-50 border-blue-200 hover:bg-blue-100'
+                  }`}
+                >
+                  <span>{lang === 'bn' ? 'নম্বর দিয়ে লগইন' : 'Number Diye Login'}</span>
+                </button>
               </div>
 
               <div
@@ -343,7 +361,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     alt={
                       lang === 'bn'
                         ? `${settings.pageName} — একান্ত রোমান্টিক মুহূর্ত`
-                        : `${settings.pageName} romantic portrait`
+                        : `${settings.pageName} — ekanto romantic muhurto`
                     }
                     loading="eager"
                     decoding="async"
@@ -404,7 +422,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     <span>{settings.pageName}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{lang === 'bn' ? 'একান্ত বার্তা' : 'Personal Note'}</span>
+                    <span>{lang === 'bn' ? 'একান্ত বার্তা' : 'Ekanto Barta'}</span>
                   </div>
                   <p className="text-sm sm:text-base text-white/95 leading-relaxed max-w-md">
                     “{heroGreetingQuote}”
@@ -417,7 +435,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     }`}
                   >
                     <span>
-                      {lang === 'bn' ? 'টুম্পাকে উত্তর দাও' : 'Reply to Tumpa now'}
+                      {lang === 'bn' ? 'টুম্পাকে উত্তর দাও' : 'Tumpa-ke uttor dao'}
                     </span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
@@ -446,6 +464,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 width={ADSTERRA_BANNERS.BANNER_300x250.width}
                 height={ADSTERRA_BANNERS.BANNER_300x250.height}
                 title="Sponsored 300x250"
+                onImpression={onBannerImpression}
               />
             </div>
             <div className="hidden md:flex w-full justify-center">
@@ -454,6 +473,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 width={ADSTERRA_BANNERS.BANNER_728x90.width}
                 height={ADSTERRA_BANNERS.BANNER_728x90.height}
                 title="Sponsored 728x90"
+                onImpression={onBannerImpression}
               />
             </div>
           </div>
@@ -471,7 +491,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
                 }`}
               >
-                {lang === 'bn' ? 'নিরিবিলি ও নিরাপদ সম্পর্ক' : 'Quiet & Intimate Connection'}
+                {lang === 'bn' ? 'নিরিবিলি ও নিরাপদ সম্পর্ক' : 'Niribili o Nirapod Somporko'}
               </p>
               <h2
                 className={`text-2xl sm:text-3xl font-bold tracking-tight font-display ${
@@ -481,7 +501,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               >
                 {lang === 'bn'
                   ? 'কেন এই একান্ত ঠিকানা শুধু তোমার আর আমার জন্য'
-                  : 'A Quiet Corner Built Only for the Two of Us'}
+                  : 'Keno Ei Ekanto Thikana Shudhu Tomar Ar Amar Jonno'}
               </h2>
             </div>
 
@@ -505,13 +525,13 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <span>
                       {lang === 'bn'
                         ? '১০০% একান্ত ও গোপনীয় · সরাসরি ১-টু-১'
-                        : '100% Private · Direct 1-on-1 Space'}
+                        : '100% Ekanto o Goponio · Sorasori 1-to-1'}
                     </span>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight font-display">
                     {lang === 'bn'
                       ? 'শুধু তোমার আর আমার নিভৃত আলাপ'
-                      : 'Private Conversations Nobody Else Can See'}
+                      : 'Shudhu Tomar Ar Amar Nibhrito Alap'}
                   </h3>
                   <p
                     className={`mt-3 text-sm sm:text-[15px] leading-relaxed max-w-xl ${
@@ -520,7 +540,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     {lang === 'bn'
                       ? 'এখানে অন্য কোনো ভিজিটর কখনোই তোমার প্রোফাইল, পরিচয় বা আমাদের কথোপকথন দেখতে পারবে না। মনের না বলা কথা, লাজুক খুনসুটি আর একান্ত অনুভূতিগুলো থাকবে পুরোপুরি আমাদের দুজনের মাঝে।'
-                      : 'No other visitor can ever access your profile or read what we share. Confessions, sweet teasing, voice notes, and late-night thoughts stay strictly between us.'}
+                      : 'Ekhane onno kono visitor kokhonoi tomar profile, porichoy ba amader kotha dekhte parbe na. Moner sob kotha thakbe ekdom amader dujoner majhe.'}
                   </p>
                 </div>
 
@@ -532,12 +552,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
                         romanticMode ? 'text-rose-100' : 'text-blue-100'
                       }`}
                     >
-                      {lang === 'bn' ? 'মনের কথা বলার সময় হয়েছে' : 'Waiting for your message'}
+                      {lang === 'bn' ? 'মনের কথা বলার সময় হয়েছে' : 'Moner kotha bolar somoy hoyeche'}
                     </p>
                     <p className="text-sm font-medium text-white">
                       {lang === 'bn'
                         ? 'একটু সময় করে এসে আমার খোঁজ নেবে তো?'
-                        : 'Won’t you come check on me for a minute?'}
+                        : 'Ektu somoy kore ese amar khoj nebe to?'}
                     </p>
                   </div>
                   <button
@@ -549,7 +569,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                         : 'text-[#0084FF] hover:bg-[#EBF5FF]'
                     }`}
                   >
-                    <span>{lang === 'bn' ? 'ভেতরে এসো' : 'Enter Chat'}</span>
+                    <span>{lang === 'bn' ? 'ভেতরে এসো' : 'Vhetore Eso'}</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </div>
@@ -571,7 +591,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     {lang === 'bn'
                       ? '০১. মিষ্টি হেয়ালি ও আদরের গল্প'
-                      : '01. Sweet Teasing & Heartfelt Talks'}
+                      : '01. Misti Adda o Moner Golpo'}
                   </h3>
                   <p
                     className={`mt-1.5 text-sm leading-relaxed ${
@@ -580,7 +600,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     {lang === 'bn'
                       ? 'সকাল-দুপুর কিংবা গভীর রাতের একাকিত্বে—মন খুলে ভালোবাসার কথা ও খোঁজখবর নেওয়া।'
-                      : 'Morning hellos or quiet late-night chats—share everything on your mind without hesitation.'}
+                      : 'Sokal-dupur kimba gobhir rater ekakitte—mon khule kotha bola o khojkhobor neya.'}
                   </p>
                 </div>
 
@@ -592,7 +612,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     {lang === 'bn'
                       ? '০২. ছবি, ভয়েস ও প্রাইভেট ভিডিও'
-                      : '02. Voice Notes, Photos & Video'}
+                      : '02. Chobi, Voice o Private Video'}
                   </h3>
                   <p
                     className={`mt-1.5 text-sm leading-relaxed ${
@@ -601,7 +621,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     {lang === 'bn'
                       ? 'লেখার পাশাপাশি কণ্ঠের মায়া, সুন্দর ছবি আর একান্ত মুহূর্তগুলো সরাসরি চ্যাটেই শেয়ার করা যায়।'
-                      : 'Go beyond plain text—share warm voice clips, personal photos, and private video moments.'}
+                      : 'Lekhar pasapasi voice note, sundor chobi ar private video sorasori chat-ei share kora jay.'}
                   </p>
                 </div>
 
@@ -613,7 +633,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     {lang === 'bn'
                       ? '০৩. সাথে সাথে রিপ্লাই ও অ্যালার্ট'
-                      : '03. Instant Replies & Alerts'}
+                      : '03. Sathe Sathe Reply o Alert'}
                   </h3>
                   <p
                     className={`mt-1.5 text-sm leading-relaxed ${
@@ -622,7 +642,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   >
                     {lang === 'bn'
                       ? 'মেসেজ পাঠালেই দ্রুত উত্তর আর ফোনে নোটিফিকেশন, যেন কোনো মিষ্টি কথা মিস না হয়।'
-                      : 'Get prompt responses and gentle alerts on your phone so no moment slips away.'}
+                      : 'Message pathalei druto uttor ar phone-e notification, jeno kono kotha miss na hoy.'}
                   </p>
                 </div>
               </div>
@@ -632,7 +652,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
         {/* Clean Native Banner Placement */}
         <section
-          aria-label="Recommended"
+          aria-label="Sponsored"
           className={`border-t bg-white ${romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'}`}
         >
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col items-center">
@@ -655,7 +675,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
                 }`}
               >
-                {lang === 'bn' ? 'সাধারণ জিজ্ঞাসা' : 'Frequently Asked Questions'}
+                {lang === 'bn' ? 'সাধারণ জিজ্ঞাসা' : 'Sadharon Jiggasa'}
               </p>
               <h2
                 className={`text-xl sm:text-2xl font-bold tracking-tight font-display ${
@@ -664,7 +684,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               >
                 {lang === 'bn'
                   ? `${settings.pageName} একান্ত চ্যাট সম্পর্কে কিছু প্রশ্ন`
-                  : `About Private Chat with ${settings.pageName}`}
+                  : `${settings.pageName} Ekanto Chat Somporke Kichu Proshno`}
               </h2>
             </div>
 
@@ -683,7 +703,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   {lang === 'bn'
                     ? `${settings.pageName}-এর সাথে চ্যাট কি সম্পূর্ণ গোপনীয়?`
-                    : 'Is the chat 100% private?'}
+                    : `${settings.pageName}-er sathe chat ki sompurno goponio?`}
                 </h3>
                 <p
                   className={`text-xs sm:text-sm leading-relaxed ${
@@ -692,7 +712,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   {lang === 'bn'
                     ? 'হ্যাঁ, এটি সম্পূর্ণ ১-টু-১ ব্যক্তিগত মেসেঞ্জার চ্যাট। আপনার পরিচয়, প্রোফাইল ও কথোপকথন অন্য কোনো ভিজিটর কখনোই দেখতে পারে না।'
-                    : 'Yes, every conversation is strictly 1-on-1. No other visitor can ever see your profile or messages.'}
+                    : 'Hyan, eti sompurno 1-to-1 private messenger chat. Apnar porichoy, profile ba kotha onno kono visitor kokhonoi dekhte pare na.'}
                 </p>
               </article>
 
@@ -710,7 +730,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   {lang === 'bn'
                     ? 'এখানে কি ফ্রি চ্যাট ও ভয়েস মেসেজ পাঠানো যায়?'
-                    : 'Can I send text, voice & photos free?'}
+                    : 'Ekhane ki free chat o voice pathano jay?'}
                 </h3>
                 <p
                   className={`text-xs sm:text-sm leading-relaxed ${
@@ -719,7 +739,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   {lang === 'bn'
                     ? 'হ্যাঁ, কোনো চার্জ ছাড়াই সরাসরি টেক্সট মেসেজ, ভয়েস নোট, ছবি এবং প্রাইভেট ভিডিও শেয়ার করতে পারবেন।'
-                    : 'Yes, you can send text messages, voice clips, images, and video notes completely free.'}
+                    : 'Hyan, kono charge charai text message, voice note, chobi ebong private video share korte parben.'}
                 </p>
               </article>
 
@@ -737,7 +757,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   {lang === 'bn'
                     ? 'মেসেজ দিলে কত দ্রুত উত্তর পাওয়া যায়?'
-                    : 'How fast do replies arrive?'}
+                    : 'Message dile koto druto uttor pawa jay?'}
                 </h3>
                 <p
                   className={`text-xs sm:text-sm leading-relaxed ${
@@ -746,7 +766,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   {lang === 'bn'
                     ? 'মেসেজ পাঠানোর কয়েক সেকেন্ডের মধ্যেই রিয়েল-টাইম উত্তর এবং মোবাইলে অ্যালার্ট পাওয়া যায়।'
-                    : 'Replies arrive smoothly in real time with instant mobile notification alerts.'}
+                    : 'Message pathanor kichu somoyer moddhei real-time uttor ebong mobile-e alert pawa jay.'}
                 </p>
               </article>
             </div>
@@ -768,7 +788,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'
               }`}
             >
-              {lang === 'bn' ? 'একান্ত নিমন্ত্রণ' : 'Personal Invitation'}
+              {lang === 'bn' ? 'একান্ত নিমন্ত্রণ' : 'Ekanto Nimontron'}
             </p>
             <h2
               className={`text-2xl sm:text-3xl font-bold tracking-tight font-display ${
@@ -778,7 +798,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             >
               {lang === 'bn'
                 ? 'অপেক্ষায় আছি তোমার... একটা মেসেজ দিয়ে দেখো না?'
-                : 'Waiting Right Here for You... Say Hello?'}
+                : 'Opekkhay achi tomar... ekta message diye dekho na?'}
             </h2>
             <p
               className={`mt-3 text-sm sm:text-base leading-relaxed max-w-xl mx-auto ${
@@ -787,7 +807,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             >
               {lang === 'bn'
                 ? 'অনেক কথা জমে আছে মনে। এক ক্লিকেই ভেতরে চলে এসো—চলো আজ মন খুলে দুজনে মিলে কথা বলি।'
-                : 'So many thoughts waiting to be shared. Step inside in one tap and start talking privately right now.'}
+                : 'Onek kotha jome ache mone. Ek click-ei vhetore chole eso—cholo aj mon khule dujone kotha boli.'}
             </p>
             <div className="mt-6 flex justify-center">
               <button
@@ -805,10 +825,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   {isSigningIn
                     ? lang === 'bn'
                       ? 'প্রবেশ হচ্ছে...'
-                      : 'Connecting...'
+                      : 'Probesh hocche...'
                     : lang === 'bn'
                       ? 'Google দিয়ে সাইন ইন করো'
-                      : 'Sign in with Google'}
+                      : 'Google diye Sign In koro'}
                 </span>
                 <ArrowRight
                   className={`w-4 h-4 shrink-0 ${
@@ -821,33 +841,96 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </section>
       </main>
 
-      {/* Quiet Footer */}
+      {/* Quiet Footer with Crawlable Info & Legal Links */}
       <footer
         className={`border-t bg-white ${
           romanticMode ? 'border-rose-100' : 'border-[#E4E6EB]'
         }`}
       >
         <div
-          className={`max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs ${
+          className={`max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-4 text-xs ${
             romanticMode ? 'text-[#6D3B4B]' : 'text-[#65676B]'
           }`}
         >
-          <div className="flex items-center gap-2">
-            <ShieldCheck
-              className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
-            />
-            <span>
-              {settings.pageName} ·{' '}
-              {lang === 'bn' ? 'নিরাপদ একান্ত ব্যক্তিগত চ্যাট' : 'Private 1-on-1 Messenger'}
-            </span>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck
+                className={`w-4 h-4 shrink-0 ${romanticMode ? 'text-[#E11D48]' : 'text-[#0084FF]'}`}
+              />
+              <span>
+                {settings.pageName} ·{' '}
+                {lang === 'bn' ? 'নিরাপদ একান্ত ব্যক্তিগত চ্যাট' : 'Nirapod Ekanto 1-to-1 Chat'}
+              </span>
+            </div>
+            <nav aria-label="Legal and Info Links" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 font-medium">
+              <a
+                href="/about-us"
+                onClick={(e) => {
+                  if (onNavigatePage) {
+                    e.preventDefault();
+                    onNavigatePage('about-us');
+                  }
+                }}
+                className="hover:text-[#050505] hover:underline underline-offset-4 transition-colors"
+              >
+                {lang === 'bn' ? 'About Us (আমাদের সম্পর্কে)' : 'About Us'}
+              </a>
+              <a
+                href="/contact-us"
+                onClick={(e) => {
+                  if (onNavigatePage) {
+                    e.preventDefault();
+                    onNavigatePage('contact-us');
+                  }
+                }}
+                className="hover:text-[#050505] hover:underline underline-offset-4 transition-colors"
+              >
+                {lang === 'bn' ? 'Contact Us (যোগাযোগ)' : 'Contact Us'}
+              </a>
+              <a
+                href="/privacy-policy"
+                onClick={(e) => {
+                  if (onNavigatePage) {
+                    e.preventDefault();
+                    onNavigatePage('privacy-policy');
+                  }
+                }}
+                className="hover:text-[#050505] hover:underline underline-offset-4 transition-colors"
+              >
+                {lang === 'bn' ? 'Privacy Policy (গোপনীয়তা নীতি)' : 'Privacy Policy'}
+              </a>
+              <a
+                href="/disclaimer"
+                onClick={(e) => {
+                  if (onNavigatePage) {
+                    e.preventDefault();
+                    onNavigatePage('disclaimer');
+                  }
+                }}
+                className="hover:text-[#050505] hover:underline underline-offset-4 transition-colors"
+              >
+                {lang === 'bn' ? 'Disclaimer (ডিসক্লেইমার)' : 'Disclaimer'}
+              </a>
+            </nav>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="hover:text-[#050505] hover:underline underline-offset-4 transition-colors cursor-pointer"
+              >
+                {lang === 'bn' ? 'Banglish-এ দেখুন' : 'বাংলায় দেখুন'}
+              </button>
+              {onOpenAdminLogin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdminLogin}
+                  className="text-[#8A8D91] hover:text-[#050505] hover:underline underline-offset-4 transition-colors cursor-pointer"
+                >
+                  {lang === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Login'}
+                </button>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="hover:text-[#050505] hover:underline underline-offset-4 transition-colors cursor-pointer"
-          >
-            {lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}
-          </button>
         </div>
       </footer>
 
@@ -858,7 +941,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         className={`fixed bottom-safe right-4 sm:right-5 z-40 min-h-[46px] inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r ${primaryGradient} hover:opacity-95 rounded-full shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer`}
       >
         <MessageCircleHeart className="w-4 h-4 shrink-0" />
-        <span className="whitespace-nowrap">{lang === 'bn' ? 'চ্যাট করো ফ্রি' : 'Chat Free'}</span>
+        <span className="whitespace-nowrap">{lang === 'bn' ? 'চ্যাট করো ফ্রি' : 'Chat Koro Free'}</span>
       </button>
     </div>
   );
